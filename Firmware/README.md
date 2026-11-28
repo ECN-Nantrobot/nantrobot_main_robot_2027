@@ -1,8 +1,8 @@
 # Firmware
 
-ESP-IDF firmware for the main robot's ESP32-S3: motors, encoders, IMU, battery and the serial link to the Raspberry Pi.
+ESP-IDF firmware for the main robot's ESP32: motors, encoders, IMU, battery and the serial link to the Raspberry Pi.
 
-- Target: ESP32-S3
+- Target: ESP32 (target `esp32`)
 - Framework: ESP-IDF v6.1.1
 - Language: C
 
@@ -30,9 +30,9 @@ Firmware/
 With the ESP-IDF environment active, from `Firmware/`:
 
 ```bash
-idf.py set-target esp32s3   # first time only
+idf.py set-target esp32     # first time only
 idf.py build
-idf.py -p /dev/ttyACM0 flash monitor
+idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
 ## Conventions

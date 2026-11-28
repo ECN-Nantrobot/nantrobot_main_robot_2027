@@ -6,7 +6,10 @@
 #include "driver/gpio.h"
 #include "esp_err.h"
 
-// Microstepping set on the A4988 MS1-MS3 pins (1/16 maximum).
+// Typical full steps per revolution of a 1.8 degree stepper.
+#define MOTOR_DEFAULT_STEPS_PER_REV 200
+
+
 typedef enum {
     MOTOR_MICROSTEP_FULL      = 1,
     MOTOR_MICROSTEP_HALF      = 2,
