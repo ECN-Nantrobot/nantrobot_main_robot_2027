@@ -1,0 +1,4 @@
+motion_supervisor:
+  ros__parameters:
+    odom_topic: /odometry/filtered
+    odometry_timeout_ms: 200

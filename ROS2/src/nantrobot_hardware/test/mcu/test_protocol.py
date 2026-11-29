@@ -1,0 +1,42 @@
+from _mcu import Decoder, Encoder
+from simulated_wire import gripper_feedback
+
+
+def test_outgoing_frames_match_wire_format():
+    encoder = Encoder(1)
+    assert bytes(encoder.drive(0x12345678, 1.5, -0.25, 1)) == bytes.fromhex(
+        '08 01 01 0d 78 56 34 12 01 03 c0 3f 01 06 80 be 01 fa e4 00')
+    assert encoder.drive(1, 0, 0, 0xff) == encoder.drive(1, 0, 0, 1)
+    assert bytes(encoder.sync(0x89abcdef)) == bytes.fromhex('0a 01 03 04 ef cd ab 89 ce fb 00')
+
+
+def test_gripper_command_wire_format_and_reserved_flags():
+    encoder = Encoder(1)
+    expected = bytes.fromhex('08 01 06 0d 78 56 34 12 01 01 02 3e 01 01 05 bf 03 f1 87 00')
+    assert bytes(encoder.gripper(0x12345678, 0.125, -0.5, 0x03)) == expected
+    assert encoder.gripper(1, 0, 0, 0xff) == encoder.gripper(1, 0, 0, 0x07)
+
+
+def test_gripper_feedback_decoding_and_corrupt_frame_recovery():
+    decoder = Decoder(1)
+    frame = gripper_feedback(12, 0b00101111, boot_id=9,
+                             sample_time_us=123456, height_m=0.125,
+                             rotation_rad=-0.5)
+    corrupt = frame[:-2] + bytes([frame[-2] ^ 1, 0])
+    assert decoder.consume_gripper(corrupt + frame[:-1]) == []
+    assert decoder.consume_gripper(frame[-1:]) == [
+        (9, 123456, 0.125, -0.5, 12, 0b00101111)]
+
+
+def test_recovers_from_bad_checksum_and_split_reply():
+    decoder = Decoder(1)
+    reply = bytes.fromhex('05 01 04 10 07 01 01 02 09 01 01 05 15 cd 5b 07 01 01 01 03 6d ce 00')
+    corrupt = reply[:-2] + bytes([reply[-2] ^ 1, 0])
+    assert decoder.consume_replies(corrupt + reply[:-1]) == []
+    assert decoder.consume_replies(reply[-1:]) == [(7, 9, 123456789)]
+
+    # An oversized candidate stays discarded across reads until its delimiter.
+    assert decoder.consume_replies(b'\x01' * 100 + reply[:-1]) == []
+    malformed = bytes.fromhex('00 05 01 00')
+    assert decoder.consume_replies(reply[-1:] + malformed + reply * 2) == [
+        (7, 9, 123456789), (7, 9, 123456789)]

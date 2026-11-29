@@ -1,0 +1,81 @@
+/control/controller_server:
+  ros__parameters:
+    controller_frequency: 20.0
+    odom_topic: /odometry/filtered
+    speed_limit_topic: /control/speed_limit
+    enable_stamped_cmd_vel: true
+    controller_plugins: [FollowPath]
+    FollowPath:
+      plugin: nav2_rotation_shim_controller::RotationShimController
+      primary_controller: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
+      rotate_to_goal_heading: true
+      use_rotate_to_heading: false
+      use_collision_detection: true
+
+/control/local_costmap/local_costmap:
+  ros__parameters:
+    update_frequency: 5.0
+    global_frame: odom
+    robot_base_frame: base_link
+    rolling_window: true
+    plugins: [objects_layer, obstacle_layer, inflation_layer]
+    objects_layer:
+      plugin: nav2_costmap_2d::StaticLayer
+      map_topic: /objects/map
+      map_subscribe_transient_local: true
+      subscribe_to_updates: true
+    obstacle_layer:
+      plugin: nav2_costmap_2d::ObstacleLayer
+      observation_sources: scan
+      scan:
+        topic: /scan/data_raw
+        data_type: LaserScan
+        marking: true
+        clearing: true
+    inflation_layer:
+      plugin: nav2_costmap_2d::InflationLayer
+
+/control/behavior_server:
+  ros__parameters:
+    cycle_frequency: 10.0
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_link
+    local_costmap_topic: /control/local_costmap/costmap_raw
+    local_footprint_topic: /control/local_costmap/published_footprint
+    enable_stamped_cmd_vel: true
+    behavior_plugins: [backup, spin, drive_on_heading]
+    backup:
+      plugin: nav2_behaviors::BackUp
+    spin:
+      plugin: nav2_behaviors::Spin
+    drive_on_heading:
+      plugin: nav2_behaviors::DriveOnHeading
+
+/control/collision_monitor:
+  ros__parameters:
+    base_frame_id: base_link
+    odom_frame_id: odom
+    enable_stamped_cmd_vel: true
+    cmd_vel_in_topic: /control/cmd_vel/supervised
+    cmd_vel_out_topic: /control/cmd_vel
+    polygons: [footprint_approach]
+    footprint_approach:
+      type: polygon
+      action_type: approach
+      footprint_topic: /control/local_costmap/published_footprint
+    observation_sources: [scan, boxes]
+    scan:
+      type: scan
+      topic: /scan/data_raw
+    boxes:
+      type: pointcloud
+      topic: /objects/points
+      min_height: -1.0
+      max_height: 1.0
+      source_timeout: 0.5
+
+/control/lifecycle_manager_control:
+  ros__parameters:
+    autostart: false
+    node_names: [controller_server, behavior_server, collision_monitor]

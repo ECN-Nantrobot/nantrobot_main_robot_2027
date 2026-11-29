@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="control_params_file"
+       default="$(find-pkg-share nantrobot_control)/config/control.yaml" />
+  <arg name="hardware_params_file"
+       default="$(find-pkg-share nantrobot_hardware)/config/hardware.yaml" />
+  <arg name="nav2_params_file"
+       default="$(find-pkg-share nantrobot_control)/config/nav2.yaml" />
+  <arg name="start_objects" default="true" />
+
+  <node if="$(var start_objects)" pkg="nantrobot_mapping" exec="object_layer_node.py"
+        name="object_layer" output="screen">
+    <param name="objects_path"
+           value="$(find-pkg-share nantrobot_description)/config/objects.yaml" />
+    <param name="semantic_path"
+           value="$(find-pkg-share nantrobot_description)/maps/semantic.yaml" />
+    <param name="arena_map_path"
+           value="$(find-pkg-share nantrobot_description)/maps/occupancy/arena.yaml" />
+  </node>
+
+  <node pkg="nantrobot_control" exec="motion_supervisor_node"
+        name="motion_supervisor">
+    <remap from="/control/cmd_vel" to="/control/cmd_vel/supervised" />
+    <param from="$(var control_params_file)" />
+  </node>
+
+  <include file="$(find-pkg-share nantrobot_hardware)/launch/hardware.launch.xml">
+    <arg name="hardware_params_file" value="$(var hardware_params_file)" />
+  </include>
+
+  <node pkg="nav2_controller" exec="controller_server"
+        namespace="/control" name="controller_server">
+    <param from="$(var nav2_params_file)" />
+    <remap from="cmd_vel" to="/control/cmd_vel/requested" />
+  </node>
+
+  <node pkg="nav2_behaviors" exec="behavior_server"
+        namespace="/control" name="behavior_server">
+    <param from="$(var nav2_params_file)" />
+    <remap from="cmd_vel" to="/control/cmd_vel/requested" />
+  </node>
+
+  <node pkg="nav2_collision_monitor" exec="collision_monitor"
+        namespace="/control" name="collision_monitor">
+    <param from="$(var nav2_params_file)" />
+  </node>
+
+  <node pkg="nav2_lifecycle_manager" exec="lifecycle_manager"
+        namespace="/control" name="lifecycle_manager_control">
+    <param from="$(var nav2_params_file)" />
+  </node>
+</launch>
