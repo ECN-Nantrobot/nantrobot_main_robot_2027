@@ -1,6 +1,6 @@
 # nantrobot_control
 
-`nantrobot_control` is the package for executing the robot’s planned motion and interacting with the MCU. It uses the planned path and the estimated robot pose to compute forward speed and yaw rate, checks whether a motion is allowed, and sends approved commands to the MCU.
+`nantrobot_control` executes planned motion with Nav2 and gates commands using odometry. `nantrobot_hardware` owns the MCU serial bridge, wire protocol, and drive, gripper, and IMU payload handlers. The control and teleop launches include the hardware launch.
 
 ## Build and launch
 
@@ -8,7 +8,7 @@ Run these commands from the workspace:
 
 ```sh
 source /opt/ros/jazzy/setup.bash
-colcon build --packages-select nantrobot_control
+colcon build --packages-up-to nantrobot_control
 source install/setup.bash
 ```
 
@@ -24,39 +24,38 @@ For teleop with an Xbox controller:
 ros2 launch nantrobot_control teleop.launch.xml
 ```
 
-## Recording a run
-
-Recording is off by default. Enable it at launch:
+To run just the MCU bridge for hardware testing:
 
 ```sh
-ros2 launch nantrobot_control control.launch.xml record:=true
-ros2 launch nantrobot_control teleop.launch.xml record:=true
+ros2 launch nantrobot_hardware hardware.launch.xml
 ```
+
+Set `serial_by_id` in `nantrobot_hardware/config/hardware.yaml` or pass a custom `hardware_params_file:=...` to any of these launches. Do not run the standalone hardware launch alongside control or teleop; they already start the bridge.
 
 ## Tests
 
-Run the Python tests from the workspace. The build compiles a test-only Python binding for the MCU codec and clock. The tests run when you invoke `colcon test`.
+Run the Python tests from the workspace. The hardware build compiles a test-only Python binding for the MCU codec and clock. The tests run when you invoke `colcon test`.
 
 ```sh
 source /opt/ros/jazzy/setup.bash
-colcon build --packages-select nantrobot_control --cmake-args -DBUILD_TESTING=ON
+colcon build --packages-up-to nantrobot_control --cmake-args -DBUILD_TESTING=ON
 source install/setup.bash
-colcon test --packages-select nantrobot_control --return-code-on-test-failure
-colcon test-result --test-result-base build/nantrobot_control --verbose
+colcon test --packages-select nantrobot_hardware nantrobot_control --return-code-on-test-failure
+colcon test-result --verbose
 ```
 
 ## Package layout
 
 | Files | Responsibility |
 | --- | --- |
-| [`src/mcu/`](src/mcu/) | The bridge node handles drive commands and sensor feedback. Clock sync converts MCU timestamps to ROS time, and the protocol encodes and decodes serial frames. |
-| [`src/mcu/bridge_node/`](src/mcu/bridge_node/) | Serial I/O, USB reconnection, and bridge parameter loading and validation. |
-| [`src/motion/`](src/motion/) | The motion supervisor checks odometry before forwarding autonomous velocity requests to the collision monitor. |
-| [`launch/control.launch.xml`](launch/control.launch.xml)<br>[`config/control.yaml`](config/control.yaml)<br>[`config/nav2.yaml`](config/nav2.yaml) | Control bring-up and configuration for the bridge, motion controller, and Nav2 nodes. |
-| [`launch/teleop.launch.xml`](launch/teleop.launch.xml)<br>[`config/teleop.yaml`](config/teleop.yaml) | Gamepad bring-up, joystick mappings, and velocity scaling. |
-| [`test/mcu/`](test/mcu/) | Protocol and clock-sync unit tests plus a bridge integration test using simulated serial ports. |
-| [`test/motion/`](test/motion/) | Tests odometry timeout and recovery, and runs a Nav2 path through the control launch with simulated sensors and a serial port. |
-| [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
+| `../nantrobot_hardware/src/` | Serial transport, protocol, clock sync, and separate drive, gripper, and IMU payload handlers. |
+| `../nantrobot_hardware/launch/hardware.launch.xml`<br>`../nantrobot_hardware/config/hardware.yaml` | Standalone MCU bring-up and bridge settings, included by control and teleop. |
+| `src/motion/` | `supervisor_node.cpp` checks odometry before forwarding autonomous velocity requests to the collision monitor. |
+| [`launch/control.launch.xml`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/launch/control.launch.xml)<br>[`config/control.yaml`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/config/control.yaml)<br>[`config/nav2.yaml`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/config/nav2.yaml) | Control bring-up and configuration for the supervisor and Nav2 nodes. |
+| [`launch/teleop.launch.xml`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/launch/teleop.launch.xml)<br>[`config/teleop.yaml`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/config/teleop.yaml) | Gamepad bring-up, joystick mappings, and velocity scaling. |
+| `../nantrobot_hardware/test/mcu/` | Protocol and clock-sync unit tests plus a bridge integration test using simulated serial ports. |
+| [`test/motion/`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/tree/ros2/control-scaffold/ROS2/src/nantrobot_control/test/motion) | Tests odometry timeout and recovery, and runs a Nav2 path through the control launch with simulated sensors and a serial port. |
+| [`CMakeLists.txt`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/CMakeLists.txt)<br>[`package.xml`](https://github.com/ECN-Nantrobot/nantrobot_main_robot_2027/blob/ros2/control-scaffold/ROS2/src/nantrobot_control/package.xml) | Build and test targets, installation rules, and package dependencies. |
 
 ## Algorithms
 
@@ -86,13 +85,15 @@ These are the contracts with the other packages.
 
 ### `nantrobot_firmware`
 
-The firmware and MCU bridge exchange the following wire-protocol messages.
+The firmware and MCU bridge in `nantrobot_hardware` exchange the following wire-protocol messages. The contract is kept here alongside the control-system interface documentation.
 
 | Direction | Contract |
 | --- | --- |
 | Control → firmware | Send `DriveCommand` with target forward speed, target yaw rate, and drive permission. |
+| Control → firmware | Send `GripperCommand` with absolute vertical and rotation targets, axis-motion permission, and suction state. |
 | Control → firmware | Send `TimeSyncRequest` at startup, after reconnect or firmware reboot, and periodically. |
 | Firmware → control | Stream `DriveFeedback` with measured wheel positions and speeds, sample timing, and drive status. |
+| Firmware → control | Stream `GripperFeedback` with reported axis positions, suction output, homing and fault status, sample timing, and the last applied gripper command sequence. |
 | Firmware → control | Respond to each `TimeSyncRequest` with `TimeSyncReply`. |
 | Firmware → control | Stream `ImuFeedback` with angular velocity in rad/s, acceleration in m/s², and the acquisition time in MCU uptime. |
 
@@ -122,7 +123,7 @@ discard malformed frames through the delimiter and resume at the next frame.
 * Type `0x01`
 * Payload `13 bytes`
 * Frequency `25 Hz`
-* Timeout `5 samples (200 ms)`
+* Timeout `5 samples (20 ms)`
 
 | Payload offset | Field | Type | Meaning |
 | --- | --- | --- | --- |
@@ -135,6 +136,47 @@ discard malformed frames through the delimiter and resume at the next frame.
 | --- | --- | --- |
 | 0 | `enable` | The Pi has permitted drive output. When cleared, the MCU should stop motion and disable the drives. |
 | 1-7 | `N/A` | Reserved |
+
+#### `GripperCommand`
+
+* Type `0x06`
+* Payload `13 bytes`
+* Frequency `10 Hz`
+* Timeout `5 samples (500 ms)`
+
+| Payload offset | Field | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `sequence` | `u32` | Increments for each transmitted command. |
+| 4 | `height_m` | `f32` | Absolute vertical target in metres. |
+| 8 | `rotation_rad` | `f32` | Absolute rotation target in radians.|
+| 12| `suction` | `bool`| Suction actuation |
+| 13| `gripper_flags` | `u8` | Bit 0 permits axis motion; bit 1 permits suction actuation; Bits 2–7 are zero. |
+
+#### `GripperFeedback`
+
+* Type `0x07`
+* Payload `25 bytes`
+* Frequency `25 Hz`
+* Timeout `200 ms`
+
+| Payload offset | Field | Type | Meaning |
+| --- | --- | --- | --- |
+| 0 | `boot_id` | `u32` | Current MCU boot ID, shared with drive and IMU feedback. |
+| 4 | `sample_time_us` | `u64` | Gripper sample time in µs since boot. |
+| 12 | `height_m` | `f32` | MCU-reported lift position in metres. |
+| 16 | `rotation_rad` | `f32` | MCU-reported rotation position in radians. |
+| 20| `suction` | `bool`| Suction actuation |
+| 21| `last_applied_sequence` | `u32` | Sequence of the last applied gripper command. |
+| 25| `status` | `u8` | Status bits below. |
+
+| Bit | Flag | Meaning when set |
+| --- | --- | --- |
+| 0 | `enabled` | MCU permits gripper axis motion. |
+| 1 | `lift_homed` | Lift position is referenced to home. |
+| 2 | `rotation_homed` | Rotation position is referenced to home. |
+| 4 | `command_timeout` | MCU stopped axis motion because gripper commands timed out. |
+| 5 | `fault` | MCU detected a gripper fault. |
+| 6–7 | `N/A` | Reserved and ignored by the bridge. |
 
 #### `DriveFeedback`
 
@@ -214,6 +256,6 @@ discard malformed frames through the delimiter and resume at the next frame.
 | --- | --- |
 | Localization → control | Provide timestamped odometry `nav_msgs/msg/Odometry` on the `/odometry/filtered` topic with the pose in the odometry frame `odom` and the twist in the robot frame `base_link` (child frame). |
 | Control → localization | Expose measured wheel feedback as `sensor_msgs/msg/JointState` on the `/joint_states` topic. |
+| Control → localization | Expose MCU-reported gripper lift and rotation positions as `sensor_msgs/msg/JointState` on `/joint_states`. |
 | Control → localization | Expose timestamped IMU samples as `sensor_msgs/msg/Imu` on the `/imu/data_raw` topic in the IMU frame `imu_frame`. |
 | Control → localization | Provide `sensor_msgs/msg/LaserScan` on the `/scan/data_raw` topic in the LiDAR frame `laser_frame`. |
-
