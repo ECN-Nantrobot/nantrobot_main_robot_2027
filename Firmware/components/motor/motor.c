@@ -9,6 +9,8 @@
 #define MOTOR_DEFAULT_PERIOD_TICKS 1000
 #define MOTOR_PCNT_LOW_LIMIT -32768
 #define MOTOR_PCNT_HIGH_LIMIT 32767
+#define MOTOR_MIN_STEPS_PER_S 16
+#define MOTOR_MAX_STEPS_PER_S 40000 //for now. To be verified
 
 
 static const char *TAG = "motor";
@@ -28,6 +30,8 @@ struct motor_t {
     pcnt_unit_handle_t pcnt;
     pcnt_channel_handle_t channel;
     bool counter_enabled;
+
+    bool running;
 
 
 } ;
@@ -81,7 +85,8 @@ esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
         .group_id = 0,
         .resolution_hz = MOTOR_TIMER_RESOLUTION_HZ,
         .count_mode = MCPWM_TIMER_COUNT_MODE_UP,
-        .period_ticks = MOTOR_DEFAULT_PERIOD_TICKS 
+        .period_ticks = MOTOR_DEFAULT_PERIOD_TICKS,
+        .flags.update_period_on_empty =true 
     };
 
     // create the timer and store its handle in the motor
@@ -150,9 +155,20 @@ esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
 
     ESP_GOTO_ON_ERROR(pcnt_channel_set_edge_action(motor->channel, PCNT_CHANNEL_EDGE_ACTION_INCREASE, PCNT_CHANNEL_EDGE_ACTION_HOLD),
                         err, TAG, "failed to set edge level action");
-    ESP_GOTO_ON_ERROR(pcnt_channel_set_level_action(motor->channel, PCNT_CHANNEL_LEVEL_ACTION_INVERSE, PCNT_CHANNEL_LEVEL_ACTION_KEEP),
-                        err, TAG, "failed to set action level");   
-                        
+
+    // Forward must count up on both motors. The inverted motor drives DIR
+    // high for forward, so its two level actions are swapped.
+    if (motor->config.invert_direction) {
+        // DIR high: keep counting up, DIR low: count down
+        ESP_GOTO_ON_ERROR(pcnt_channel_set_level_action(motor->channel, PCNT_CHANNEL_LEVEL_ACTION_KEEP, PCNT_CHANNEL_LEVEL_ACTION_INVERSE),
+                            err, TAG, "failed to set action level");
+    }
+    else {
+        // DIR high: count down, DIR low: keep counting up
+        ESP_GOTO_ON_ERROR(pcnt_channel_set_level_action(motor->channel, PCNT_CHANNEL_LEVEL_ACTION_INVERSE, PCNT_CHANNEL_LEVEL_ACTION_KEEP),
+                            err, TAG, "failed to set action level");
+    }
+
     ESP_GOTO_ON_ERROR(pcnt_unit_add_watch_point(motor->pcnt , MOTOR_PCNT_HIGH_LIMIT),
                         err, TAG, "failed to add upper watch limit");
     ESP_GOTO_ON_ERROR(pcnt_unit_add_watch_point(motor->pcnt , MOTOR_PCNT_LOW_LIMIT),
@@ -175,6 +191,7 @@ esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
 
     ESP_GOTO_ON_ERROR(mcpwm_timer_start_stop(motor->timer, MCPWM_TIMER_START_NO_STOP),
                         err, TAG, "failed to start timer");
+    motor->running = true;                    
 
     
     *ret_motor = motor;
@@ -238,4 +255,64 @@ esp_err_t motor_get_position(motor_handle_t motor, int32_t *ret_position) {
         *ret_position = (int32_t)value_count;
     }
    return err;
+}
+
+esp_err_t motor_set_speed(motor_handle_t motor, int32_t steps_per_s) {
+    if(motor == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    int32_t speed =abs(steps_per_s);
+
+    if (speed < MOTOR_MIN_STEPS_PER_S)
+    {
+        if (motor->running)
+        {
+            ESP_RETURN_ON_ERROR(mcpwm_timer_start_stop(motor->timer, MCPWM_TIMER_STOP_EMPTY),
+                                TAG, "failed to stop timer");
+            motor->running = false;
+        }
+       return ESP_OK; 
+    }
+
+    bool backward = false ;
+     if (steps_per_s < 0)
+     {
+        backward = true;
+     }
+
+
+     if (speed>  MOTOR_MAX_STEPS_PER_S)
+     {
+        speed =MOTOR_MAX_STEPS_PER_S;
+     }
+    
+     if (backward != motor->config.invert_direction)
+     {
+        ESP_RETURN_ON_ERROR(gpio_set_level(motor->config.dir_gpio, 1),
+                            TAG, "failed to set DIR pin");
+     }
+      
+     else
+     {
+        ESP_RETURN_ON_ERROR(gpio_set_level(motor->config.dir_gpio, 0),
+                            TAG, "failed to set DIR pin");
+     }
+     
+    int32_t period = MOTOR_TIMER_RESOLUTION_HZ / speed;
+
+    ESP_RETURN_ON_ERROR(mcpwm_timer_set_period(motor->timer, period),
+                        TAG, "failed to set timer period");
+    ESP_RETURN_ON_ERROR(mcpwm_comparator_set_compare_value(motor->cmpr, period / 2),
+                        TAG, "failed to set compare value");
+
+    if (!motor->running)
+    {
+        ESP_RETURN_ON_ERROR(mcpwm_timer_start_stop(motor->timer, MCPWM_TIMER_START_NO_STOP),
+                            TAG, "failed to start timer");
+        motor->running = true;
+    }
+    return ESP_OK;
+
 }

@@ -15,14 +15,14 @@ Firmware/
 ├── main/                 app_main: init modules, start tasks
 ├── components/
 │   ├── board/            pin map (all GPIO numbers live here)
-│   ├── motor/            H-bridge driver (PWM, direction)
+│   ├── motor/            stepper driver: STEP pulses (MCPWM), DIR, position (PCNT)
 │   ├── encoder/          quadrature encoders (PCNT)
 │   ├── drive_control/    speed PID, kinematics, command watchdog
 │   ├── imu/
 │   ├── battery/
 │   ├── comms/            serial link, framing, message packing
 │   └── params/           tunable parameters stored in NVS
-└── tests/                unit tests
+└── tests/                test app (Unity), separate from the firmware
 ```
 
 ## Build and flash
@@ -34,6 +34,18 @@ idf.py set-target esp32     # first time only
 idf.py build
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
+
+## Tests
+
+`tests/` is a separate ESP-IDF project that reuses the components in `components/`, so the tests are never part of the robot firmware. It runs every test on the ESP32 and prints a pass/fail summary. From `Firmware/tests/`:
+
+```bash
+idf.py set-target esp32     # first time only
+idf.py build
+idf.py -p /dev/ttyUSB0 flash monitor
+```
+
+Test files live in `tests/main/`, one per component (`test_motor.c`, ...), and must be added to `tests/main/CMakeLists.txt`. The motor tests need no wiring: the motor's pulse counter reads back its own STEP pin.
 
 ## Conventions
 

@@ -42,6 +42,10 @@ Firmware/build/
 Firmware/managed_components/
 Firmware/sdkconfig
 Firmware/sdkconfig.old
+Firmware/tests/build/
+Firmware/tests/managed_components/
+Firmware/tests/sdkconfig
+Firmware/tests/sdkconfig.old
 
 # ==================================
 # C / C++ build outputs
@@ -67,3 +71,7 @@ Firmware/sdkconfig.old
 .env.*
 !.env.example
 
+# ==================================
+# Documentation (LaTeX build output)
+# ==================================
+docs/build/
