@@ -1,12 +1,14 @@
 #pragma once
 
-// Pin map of the main robot ESP32-S3 board.
+// Pin map of the main robot ESP32 board.
 // Every GPIO number used by the firmware must be defined here, nowhere else.
 //
-// Pins to avoid on the ESP32-S3:
-//   0, 3, 45, 46  strapping pins
-//   19, 20        native USB (D-, D+)
-//   26-37         SPI flash / PSRAM (depending on the module)
+// Pins to avoid on the ESP32:
+//   0, 2, 5, 12, 15  strapping pins (12 sets the flash voltage: never high at boot)
+//   6-11             SPI flash
+//   34-39            input only (no output, no pull-ups)
+//   1, 3             UART0 console (flashing and monitor)
+//   16, 17           PSRAM on WROVER modules
 
 #include "driver/gpio.h"
 
@@ -22,6 +24,7 @@
 
 
 
+
 // IMU (TODO)
 
-// Battery voltage divider, must be an ADC1 pin: GPIO 1-10, not 3 (TODO)
+// Battery voltage divider, must be an ADC1 pin: GPIO 32-39 (TODO)

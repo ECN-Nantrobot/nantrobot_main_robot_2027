@@ -1,8 +1,8 @@
 # Firmware
 
-ESP-IDF firmware for the main robot's ESP32-S3: motors, encoders, IMU, battery and the serial link to the Raspberry Pi.
+ESP-IDF firmware for the main robot's ESP32: motors, encoders, IMU, battery and the serial link to the Raspberry Pi.
 
-- Target: ESP32-S3
+- Target: ESP32 (target `esp32`)
 - Framework: ESP-IDF v6.1.1
 - Language: C
 
@@ -15,14 +15,14 @@ Firmware/
 ├── main/                 app_main: init modules, start tasks
 ├── components/
 │   ├── board/            pin map (all GPIO numbers live here)
-│   ├── motor/            H-bridge driver (PWM, direction)
+│   ├── motor/            stepper driver: STEP pulses (MCPWM), DIR, position (PCNT)
 │   ├── encoder/          quadrature encoders (PCNT)
 │   ├── drive_control/    speed PID, kinematics, command watchdog
 │   ├── imu/
 │   ├── battery/
 │   ├── comms/            serial link, framing, message packing
 │   └── params/           tunable parameters stored in NVS
-└── tests/                unit tests
+└── tests/                test app (Unity), separate from the firmware
 ```
 
 ## Build and flash
@@ -30,10 +30,22 @@ Firmware/
 With the ESP-IDF environment active, from `Firmware/`:
 
 ```bash
-idf.py set-target esp32s3   # first time only
+idf.py set-target esp32     # first time only
 idf.py build
-idf.py -p /dev/ttyACM0 flash monitor
+idf.py -p /dev/ttyUSB0 flash monitor
 ```
+
+## Tests
+
+`tests/` is a separate ESP-IDF project that reuses the components in `components/`, so the tests are never part of the robot firmware. It runs every test on the ESP32 and prints a pass/fail summary. From `Firmware/tests/`:
+
+```bash
+idf.py set-target esp32     # first time only
+idf.py build
+idf.py -p /dev/ttyUSB0 flash monitor
+```
+
+Test files live in `tests/main/`, one per component (`test_motor.c`, ...), and must be added to `tests/main/CMakeLists.txt`. The motor tests need no wiring: the motor's pulse counter reads back its own STEP pin.
 
 ## Conventions
 
