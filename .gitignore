@@ -48,6 +48,7 @@ Firmware/tests/build/
 Firmware/tests/managed_components/
 Firmware/tests/sdkconfig
 Firmware/tests/sdkconfig.old
+Firmware/.clangd
 
 # ==================================
 # C / C++ build outputs
