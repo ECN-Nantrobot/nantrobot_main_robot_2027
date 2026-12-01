@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <arg name="controller_params_file"
+       default="$(find-pkg-share nantrobot_navigation)/config/controller.yaml" />
+  <arg name="costmap_params_file"
+       default="$(find-pkg-share nantrobot_navigation)/config/local_costmap.yaml" />
+  <arg name="objects_params_file"
+       default="$(find-pkg-share nantrobot_navigation)/config/objects_layer.yaml" />
+  <arg name="use_objects_map" default="true" />
+
+  <arg name="autostart" default="true" />
+
+  <node if="$(var use_objects_map)" pkg="nav2_controller" exec="controller_server"
+        namespace="/control" name="controller_server">
+    <param from="$(var controller_params_file)" />
+    <param from="$(var costmap_params_file)" />
+    <param from="$(var objects_params_file)" />
+    <remap from="cmd_vel" to="/control/cmd_vel/nav" />
+  </node>
+
+  <node unless="$(var use_objects_map)" pkg="nav2_controller" exec="controller_server"
+        namespace="/control" name="controller_server">
+    <param from="$(var controller_params_file)" />
+    <param from="$(var costmap_params_file)" />
+    <remap from="cmd_vel" to="/control/cmd_vel/nav" />
+  </node>
+
+  <node pkg="nav2_lifecycle_manager" exec="lifecycle_manager"
+        namespace="/control" name="lifecycle_manager_navigation">
+    <param name="autostart" value="$(var autostart)" />
+    <param name="node_names" value="['controller_server']" />
+  </node>
+</launch>

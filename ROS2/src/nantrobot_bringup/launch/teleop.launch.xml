@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <include file="$(find-pkg-share nantrobot_hardware)/launch/hardware.launch.xml" />
+  <include file="$(find-pkg-share nantrobot_description)/launch/description.launch.xml" />
+  <include file="$(find-pkg-share nantrobot_control)/launch/control.launch.xml">
+    <arg name="enable_collision_monitor" value="false"/>
+  </include>
+
+  <arg name="teleop_params_file"
+    default="$(find-pkg-share nantrobot_bringup)/config/teleop.yaml" />
+
+  <node pkg="joy" exec="game_controller_node"
+    namespace="/teleop" name="gamepad">
+    <param from="$(var teleop_params_file)" />
+  </node>
+
+  <node pkg="joy_teleop" exec="joy_teleop" namespace="/teleop" name="joy_teleop">
+    <param from="$(var teleop_params_file)" />
+  </node>
+
+  <node pkg="teleop_twist_joy" exec="teleop_node"
+    namespace="/teleop" name="teleop_twist_joy">
+    <param from="$(var teleop_params_file)" />
+    <remap from="cmd_vel" to="/control/cmd_vel/teleop" />
+  </node>
+</launch>

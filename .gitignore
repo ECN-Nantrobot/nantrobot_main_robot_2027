@@ -30,6 +30,7 @@ env/
 ROS2/build/
 ROS2/install/
 ROS2/log/
+ROS2/site/
 
 # ROS2 Python generated files
 # ROS2/**/setup.py

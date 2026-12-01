@@ -1,0 +1,8 @@
+/control/local_costmap/local_costmap:
+  ros__parameters:
+    plugins: [objects_layer, obstacle_layer, inflation_layer]
+    objects_layer:
+      plugin: nav2_costmap_2d::StaticLayer
+      map_topic: /objects/map
+      map_subscribe_transient_local: true
+      subscribe_to_updates: true

@@ -1,0 +1,39 @@
+/teleop/gamepad:
+  ros__parameters:
+    device_id: 0
+    deadzone: 0.05
+    autorepeat_rate: 20.0
+    sticky_buttons: false
+
+/teleop/teleop_twist_joy:
+  ros__parameters:
+    require_enable_button: true
+    enable_button: 9  # RB
+    enable_turbo_button: -1
+    axis_linear:
+      x: 1
+    scale_linear:
+      x: 0.10
+    axis_angular:
+      yaw: 2 
+    scale_angular:
+      yaw: 0.35
+    publish_stamped_twist: true
+    frame: base_link
+
+/teleop/joy_teleop:
+  ros__parameters:
+    lock:
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: /control/lock/game_on
+      deadman_buttons: [6]            # Back
+      message_value:
+        data: {value: true}
+    unlock:
+      type: topic
+      interface_type: std_msgs/msg/Bool
+      topic_name: /control/lock/game_on
+      deadman_buttons: [7]            # Start
+      message_value:
+        data: {value: false}

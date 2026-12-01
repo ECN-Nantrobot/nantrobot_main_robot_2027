@@ -1,0 +1,19 @@
+/control/collision_monitor:
+  ros__parameters:
+    base_frame_id: base_link
+    odom_frame_id: odom
+    enable_stamped_cmd_vel: true
+    cmd_vel_in_topic: /control/cmd_vel/smoothed
+    cmd_vel_out_topic: /control/cmd_vel
+    polygons: [footprint_approach]
+    footprint_approach:
+      type: polygon
+      action_type: approach
+      footprint_topic: /control/local_costmap/published_footprint
+    observation_sources: [boxes]
+    boxes:
+      type: pointcloud
+      topic: /objects/points
+      min_height: -1.0
+      max_height: 1.0
+      source_timeout: 0.5
