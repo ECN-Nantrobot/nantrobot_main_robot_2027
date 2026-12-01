@@ -21,7 +21,7 @@ ros2 launch nantrobot_hardware hardware.launch.xml
 
 ## Tests
 
-The build compiles a test-only Python binding for the codec and clock sync.
+The build compiles a test-only Python binding for the codec and clock sync. The protocol tests check the wire format and recovery from corrupt frames. The bridge tests run the node against a simulated serial port and check drive safety (stale commands, lost or frozen feedback, reconnect), the published wheel, IMU and gripper data, and rejected gripper commands.
 
 ```sh
 colcon build --packages-select nantrobot_hardware --cmake-args -DBUILD_TESTING=ON
@@ -38,7 +38,7 @@ colcon test-result --test-result-base build/nantrobot_hardware --verbose
 | [`src/payloads/`](src/payloads/) | Drive, gripper and IMU message handlers. |
 | [`src/protocol/`](src/protocol/)<br>[`include/protocol.hpp`](include/protocol.hpp)<br>[`include/clock_sync.hpp`](include/clock_sync.hpp) | Wire protocol encoding and decoding, framing, and clock sync. |
 | [`launch/hardware.launch.xml`](launch/hardware.launch.xml)<br>[`config/hardware.yaml`](config/hardware.yaml) | Bridge bring-up, topics, serial settings, rates and timeouts. |
-| [`test/`](test/) | Protocol and clock-sync unit tests plus a bridge integration test using simulated serial ports. |
+| [`test/`](test/) | Protocol and clock-sync unit tests, bridge tests against a simulated serial port, and the wire helpers they share. |
 | [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 
 ## Algorithms

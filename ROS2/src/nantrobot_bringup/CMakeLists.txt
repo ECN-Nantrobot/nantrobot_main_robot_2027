@@ -9,4 +9,11 @@ install(DIRECTORY launch config
 install(FILES systemd/nantrobot.service
     DESTINATION share/${PROJECT_NAME}/systemd)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(test_launch_files test/test_launch_files.py)
+  ament_add_pytest_test(test_robot test/test_robot.py TIMEOUT 150
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/../nantrobot_hardware/test)
+endif()
+
 ament_package()

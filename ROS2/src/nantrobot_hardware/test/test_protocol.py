@@ -1,5 +1,5 @@
 from _mcu import Decoder, Encoder
-from simulated_wire import gripper_feedback
+from simulated_wire import drive_feedback, gripper_feedback, imu_feedback
 
 
 def test_outgoing_frames_match_wire_format():
@@ -26,6 +26,17 @@ def test_gripper_feedback_decoding_and_corrupt_frame_recovery():
     assert decoder.consume_gripper(corrupt + frame[:-1]) == []
     assert decoder.consume_gripper(frame[-1:]) == [
         (9, 123456, 0.125, -0.5, 12, 0b00101111)]
+
+
+def test_drive_feedback_decoding():
+    frame = drive_feedback(5, 0b11, sample_time_us=123456, wheels=(1.5, -2.5, 0.5, -0.25))
+    assert Decoder(1).consume_drive(frame) == [(1, 123456, 1.5, -2.5, 0.5, -0.25, 5, 0b11)]
+
+
+def test_imu_feedback_decoding():
+    frame = imu_feedback(boot_id=3, sample_time_us=99, angular=(0.125, 0.25, -0.5),
+                         linear=(1.0, -2.0, 9.5))
+    assert Decoder(1).consume_imu(frame) == [(3, 99, 0.125, 0.25, -0.5, 1.0, -2.0, 9.5)]
 
 
 def test_recovers_from_bad_checksum_and_split_reply():

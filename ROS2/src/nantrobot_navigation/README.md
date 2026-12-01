@@ -22,7 +22,14 @@ With `use_objects_map:=false`, the costmap then cannot see the boxes, so use thi
 
 ## Tests
 
-This package has no tests of its own. `nantrobot_control`'s path following test runs it end to end.
+`test/` launches navigation with a simulated base and a one-cell object map. The path tracking tests check a straight path, the turn in place before a misaligned path, and stopping before an obstacle. The costmap tests check that the object cell is lethal, that inflation stops at its radius, and that free space stays free.
+
+```sh
+colcon build --packages-select nantrobot_navigation --cmake-args -DBUILD_TESTING=ON
+source install/setup.bash
+colcon test --packages-select nantrobot_navigation --return-code-on-test-failure
+colcon test-result --test-result-base build/nantrobot_navigation --verbose
+```
 
 ## Package layout
 
@@ -32,7 +39,8 @@ This package has no tests of its own. `nantrobot_control`'s path following test 
 | [`config/controller.yaml`](config/controller.yaml) | Path tracking controller. |
 | [`config/local_costmap.yaml`](config/local_costmap.yaml) | Rolling local costmap in `odom` with obstacle and inflation layers. |
 | [`config/objects_layer.yaml`](config/objects_layer.yaml) | Overlay that adds the box map layer. Skipped with `use_objects_map:=false`. |
-| [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Installation rules and package dependencies. |
+| [`test/`](test/) | Path tracking and local costmap tests, and the simulated base they run against. |
+| [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 
 ## Algorithms
 

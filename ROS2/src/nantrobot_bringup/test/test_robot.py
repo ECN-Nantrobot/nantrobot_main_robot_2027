@@ -1,5 +1,4 @@
-"""Drive a straight simulated base using only the MCU bridge's serial output."""
-from simulated_wire import consume_frames, drive_feedback
+"""Start the robot launch against a simulated MCU and drive a path through the whole stack."""
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -10,20 +9,21 @@ import subprocess
 import time
 
 from action_msgs.msg import GoalStatus
+from bond.msg import Status
 from ament_index_python.packages import get_package_share_directory
 from domain_coordinator import domain_id
 from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav2_msgs.action import FollowPath
-from bond.msg import Status
 from nav_msgs.msg import Odometry, Path as RobotPath
+from simulated_wire import consume_frames, drive_feedback
+from std_msgs.msg import Bool
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 import rclpy
 from rclpy.action import ActionClient
-from sensor_msgs.msg import PointCloud2, PointField
-from tf2_ros import TransformBroadcaster, StaticTransformBroadcaster
 import yaml
 
 
-def test_follow_path_to_serial(tmp_path, monkeypatch):
+def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, monkeypatch):
     with ExitStack() as cleanup:
         monkeypatch.setenv('ROS_DOMAIN_ID', str(cleanup.enter_context(domain_id())))
         monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
@@ -31,43 +31,32 @@ def test_follow_path_to_serial(tmp_path, monkeypatch):
         cleanup.callback(os.close, master)
         cleanup.callback(os.close, slave)
         os.set_blocking(master, False)
-        share = Path(get_package_share_directory('nantrobot_control'))
         hardware_share = Path(get_package_share_directory('nantrobot_hardware'))
         settings = yaml.safe_load((hardware_share / 'config/hardware.yaml').read_text())
         settings['mcu_bridge']['ros__parameters']['serial_by_id'] = os.ttyname(slave)
         params = tmp_path / 'hardware.yaml'
         params.write_text(yaml.safe_dump(settings))
-        launches = [
-            ('nantrobot_hardware', 'hardware.launch.xml',
-             ['hardware_params_file:=' + str(params)]),
-            ('nantrobot_description', 'description.launch.xml', []),
-            ('nantrobot_navigation', 'navigation.launch.xml', ['use_objects_map:=false']),
-            ('nantrobot_control', 'control.launch.xml', ['enable_collision_monitor:=true']),
-        ]
-        processes = [
-            subprocess.Popen(['ros2', 'launch', package, file, *arguments],
-                             start_new_session=True)
-            for package, file, arguments in launches
-        ]
+        launch = subprocess.Popen(
+            ['ros2', 'launch', 'nantrobot_bringup', 'robot.launch.xml',
+             'hardware_params_file:=' + str(params), 'use_objects_map:=false'],
+            start_new_session=True)
 
-        def shutdown(child):
-            if child.poll() is not None:
-                return
-            os.killpg(child.pid, signal.SIGINT)
-            try:
-                child.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
+        def shutdown():
+            if launch.poll() is None:
+                os.killpg(launch.pid, signal.SIGINT)
+                try:
+                    launch.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    os.killpg(launch.pid, signal.SIGKILL)
+                    launch.wait()
 
-        for child in processes:
-            cleanup.callback(shutdown, child)
+        cleanup.callback(shutdown)
         rclpy.init()
         cleanup.callback(rclpy.shutdown)
         node = rclpy.create_node('simulated_base')
         cleanup.callback(node.destroy_node)
         odom = node.create_publisher(Odometry, '/odometry/filtered', 1)
-        boxes = node.create_publisher(PointCloud2, '/objects/points', 1)
+        lock = node.create_publisher(Bool, '/control/lock/game_on', 1)
         tf = TransformBroadcaster(node)
         fixed_tf = StaticTransformBroadcaster(node)
         transform = TransformStamped()
@@ -81,25 +70,16 @@ def test_follow_path_to_serial(tmp_path, monkeypatch):
         sample.header.frame_id = 'odom'
         sample.child_frame_id = 'base_link'
         sample.pose.pose.orientation.w = 1.0
-        points = PointCloud2()
-        points.header.frame_id = 'base_link'
-        points.height = 1
-        points.is_dense = True
-        points.point_step = 12
-        points.fields = [
-            PointField(name=name, offset=offset, datatype=PointField.FLOAT32, count=1)
-            for name, offset in (('x', 0), ('y', 4), ('z', 8))
-        ]
         buffer = bytearray()
         x = speed = 0.0
         previous = time.monotonic()
 
-        def step_until(condition, timeout=12):
+        def step_until(condition, timeout=20):
             nonlocal previous, x, speed
             deadline = time.monotonic() + timeout
             while not condition():
                 now = time.monotonic()
-                assert all(child.poll() is None for child in processes)
+                assert launch.poll() is None
                 assert now < deadline, f'Timed out at x={x:.3f}, speed={speed:.3f}'
                 x += speed * (now - previous)
                 previous = now
@@ -113,31 +93,24 @@ def test_follow_path_to_serial(tmp_path, monkeypatch):
                         os.write(master, drive_feedback(sequence, enabled))
                         speed = target if enabled else 0.0
                 stamp = node.get_clock().now().to_msg()
-                transform.header.stamp = sample.header.stamp = points.header.stamp = stamp
+                transform.header.stamp = sample.header.stamp = stamp
                 transform.transform.translation.x = sample.pose.pose.position.x = x
                 sample.twist.twist.linear.x = speed
                 tf.sendTransform(transform)
-                boxes.publish(points)
                 odom.publish(sample)
                 rclpy.spin_once(node, timeout_sec=0.02)
                 time.sleep(0.005)
 
-        # Lifecycle-managed servers publish heartbeats after activation.
-        active_servers = set()
-
-        def record_heartbeat(status):
-            if status.active:
-                active_servers.add(status.id)
-
-        node.create_subscription(Status, '/control/bond', record_heartbeat, 10)
-        expected_servers = {'controller_server', 'behavior_server', 'velocity_smoother', 'collision_monitor'}
-        step_until(lambda: expected_servers <= active_servers)
-
-        def final_publishers():
-            return [pub.node_name for pub in node.get_publishers_info_by_topic('/control/cmd_vel')]
-
-        # Graph discovery lags activation, so wait for the monitor to appear.
-        step_until(lambda: final_publishers() == ['collision_monitor'])
+        # Subscribe before anything is up, so the one-off lock message cannot be missed.
+        locked = []
+        node.create_subscription(Bool, '/control/lock/game_on', lambda m: locked.append(m.data), 10)
+        # Goals are rejected until the lifecycle managers have activated the servers.
+        active = set()
+        node.create_subscription(
+            Status, '/control/bond', lambda status: status.active and active.add(status.id), 10)
+        step_until(lambda: {'controller_server', 'velocity_smoother'} <= active, 60)
+        # The launch engages the lock with a one-off publish, which lands shortly after startup.
+        step_until(lambda: True in locked, 30)
         client = ActionClient(node, FollowPath, '/control/follow_path')
         step_until(client.server_is_ready)
         path = RobotPath()
@@ -151,20 +124,16 @@ def test_follow_path_to_serial(tmp_path, monkeypatch):
             path.poses.append(pose)
         pending = client.send_goal_async(FollowPath.Goal(path=path))
         step_until(pending.done)
-        handle = pending.result()
-        assert handle.accepted
-        result = handle.get_result_async()
-        step_until(lambda: x > 0.05 and speed > 0)
-        # The monitor's polygon needs min_points (default 4) readings to trigger.
-        points.width = 4
-        points.row_step = 4 * 12
-        points.data = struct.pack('<fff', 0.06, 0.0, 0.0) * 4
-        step_until(lambda: speed == 0, 2)
-        points.width = 0
-        points.row_step = 0
-        points.data = b''
-        step_until(lambda: speed > 0)
+        assert pending.result().accepted
+        result = pending.result().get_result_async()
+
+        # The robot starts locked, so the goal produces no motion on the wire.
+        end = time.monotonic() + 2
+        step_until(lambda: time.monotonic() >= end)
+        assert x == 0.0 and speed == 0.0
+
+        lock.publish(Bool(data=False))
         step_until(result.done)
         assert result.result().status == GoalStatus.STATUS_SUCCEEDED
         assert abs(x - 1.0) <= 0.26
-        step_until(lambda: speed == 0, 2)
+        step_until(lambda: speed == 0, 5)

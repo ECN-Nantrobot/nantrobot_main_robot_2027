@@ -8,8 +8,7 @@ install(DIRECTORY launch config
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-  ament_add_pytest_test(test_follow_path test/follow_path.py TIMEOUT 60
-    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/../nantrobot_hardware/test)
+  ament_add_pytest_test(test_command_pipeline test/test_command_pipeline.py TIMEOUT 120)
 endif()
 
 ament_package()

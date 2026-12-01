@@ -48,7 +48,14 @@ The service runs `robot.launch.xml` with its defaults and restarts it after a cr
 
 ## Tests
 
-This package has no tests. The `nantrobot_control` path following test covers the same launches.
+`test_launch_files.py` checks that every launch file parses, every config loads, and every file a launch names exists. `test_robot.py` starts `robot.launch.xml` against a simulated MCU, checks that the robot does not move while locked, then releases the lock and checks that a path reaches the serial port.
+
+```sh
+colcon build --packages-up-to nantrobot_bringup --cmake-args -DBUILD_TESTING=ON
+source install/setup.bash
+colcon test --packages-select nantrobot_bringup --return-code-on-test-failure
+colcon test-result --test-result-base build/nantrobot_bringup --verbose
+```
 
 ## Package layout
 
@@ -57,7 +64,8 @@ This package has no tests. The `nantrobot_control` path following test covers th
 | [`launch/robot.launch.xml`](launch/robot.launch.xml) | Hardware, description, navigation and control. |
 | [`launch/teleop.launch.xml`](launch/teleop.launch.xml) | Gamepad bring-up, publishing `/control/cmd_vel/teleop`. |
 | [`systemd/nantrobot.service`](systemd/nantrobot.service) | Starts `robot.launch.xml` at boot. |
-| [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Installation rules and package dependencies. |
+| [`test/`](test/) | Launch file checks and the whole-robot test. |
+| [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 
 ## Contracts
 
