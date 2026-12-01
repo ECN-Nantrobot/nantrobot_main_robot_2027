@@ -10,11 +10,18 @@ def encode_feedback(kind, payload):
     return b''.join(bytes([len(block) + 1]) + block for block in raw.split(b'\x00')) + b'\x00'
 
 
-def drive_feedback(sequence=0, status=0, *, sample_time_us=None):
+def drive_feedback(sequence=0, status=0, *, sample_time_us=None, wheels=(0, 0, 0, 0)):
+    """wheels is (left position, right position, left speed, right speed)."""
     if sample_time_us is None:
         sample_time_us = time.monotonic_ns() // 1000
-    payload = struct.pack('<IQffffIB', 1, sample_time_us, 0, 0, 0, 0, sequence, status)
+    payload = struct.pack('<IQffffIB', 1, sample_time_us, *wheels, sequence, status)
     return encode_feedback(2, payload)
+
+
+def imu_feedback(*, boot_id=1, sample_time_us=None, angular=(0, 0, 0), linear=(0, 0, 0)):
+    if sample_time_us is None:
+        sample_time_us = time.monotonic_ns() // 1000
+    return encode_feedback(5, struct.pack('<IQ6f', boot_id, sample_time_us, *angular, *linear))
 
 
 def gripper_feedback(sequence=0, status=0, *, boot_id=1,

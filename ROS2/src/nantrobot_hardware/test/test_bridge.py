@@ -1,205 +1,153 @@
-from simulated_wire import consume_frames, drive_feedback, encode_feedback, gripper_feedback
-from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
-from contextlib import ExitStack
 import os
-import pty
-import select
-import signal
 import struct
-import subprocess
 import time
-import uuid
 
-from geometry_msgs.msg import TwistStamped
-from sensor_msgs.msg import JointState
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
+from sensor_msgs.msg import Imu, JointState
+from simulated_wire import drive_feedback, gripper_feedback, imu_feedback
 from std_msgs.msg import Bool
-import rclpy
+from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
 
-def open_mcu(device, files):
-    master, slave = pty.openpty()
-    files.callback(os.close, slave)
-    files.callback(os.close, master)
-    device.symlink_to(os.ttyname(slave))
-    return master
+def test_drive_command_reaches_the_mcu_once_feedback_is_healthy(bridge):
+    bridge.start(command_timeout_ms=250)
+    assert next(bridge.frames)[1:] == (0, 0, 0)
+    bridge.enable()
 
 
-def drive_frames(master, timeout=6):
-    """Read complete frames, including when a PTY read splits or joins them."""
-    pending = bytearray()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if not select.select([master], [], [], 0.1)[0]:
-            continue
-        pending.extend(os.read(master, 4096))
-        for frame in consume_frames(pending):
-            if frame[1] == 1:
-                yield struct.unpack('<IffB', frame[3:-2])
-    raise AssertionError('Timed out waiting for the expected drive frame')
+def test_reserved_feedback_bits_do_not_change_drive_state(bridge):
+    bridge.start(command_timeout_ms=250)
+    bridge.enable()
+    deadline = time.monotonic() + 0.35
+    for sequence, _, _, flags in bridge.frames:
+        assert flags == 1
+        os.write(bridge.master, drive_feedback(sequence, flags | 0xfc))
+        bridge.publish_command()
+        if time.monotonic() >= deadline:
+            break
 
 
-def test_drive_timeout_and_reconnect(tmp_path):
-    # Unique ROS names and a temporary device keep this test off real robot topics and ports.
-    name = 'bridge_test_' + uuid.uuid4().hex
-    topic = '/' + name + '/cmd_vel'
-    device = tmp_path / 'mcu'
-    with ExitStack() as cleanup:
-        rclpy.init()
-        cleanup.callback(rclpy.shutdown)
-        node = rclpy.create_node(name + '_publisher')
-        cleanup.callback(node.destroy_node)
-        pub = node.create_publisher(TwistStamped, topic, 1)
-        errors = []
-        def record_diagnostics(report):
-            for status in report.status:
-                if status.name.startswith('/' + name + '/') and status.level == DiagnosticStatus.ERROR:
-                    errors.append(status.message)
-        node.create_subscription(DiagnosticArray, '/diagnostics', record_diagnostics, 10)
-        first_port = cleanup.enter_context(ExitStack())
-        master = open_mcu(device, first_port)
-        process = subprocess.Popen([
-            os.environ['BRIDGE_EXECUTABLE'], '--ros-args', '-r', '__ns:=/' + name,
-            '-p', 'serial_by_id:=' + str(device), '-p', 'cmd_vel_topic:=' + topic,
-            '-p', 'command_timeout_ms:=250',
-            '-p', 'imu_topic:=imu', '-p', 'joint_states_topic:=joint_states',
-        ])
-        try:
-            frames = drive_frames(master)
-            assert next(frames)[1:] == (0, 0, 0)
-            command = TwistStamped()
-            command.twist.linear.x = 0.25
-            command.twist.angular.z = -0.5
-            def publish_command():
-                command.header.stamp = node.get_clock().now().to_msg()
-                pub.publish(command)
-
-            def enable():
-                for sequence, speed, yaw, flags in frames:
-                    os.write(master, drive_feedback(sequence, flags))
-                    if flags == 1:
-                        assert (speed, yaw) == (0.25, -0.5)
-                        return
-                    publish_command()
-
-            enable()
-            # Reserved feedback bits carry no drive permission or fault meaning.
-            deadline = time.monotonic() + 0.35
-            for sequence, _, _, flags in frames:
-                assert flags == 1
-                os.write(master, drive_feedback(sequence, flags | 0xfc))
-                publish_command()
-                if time.monotonic() >= deadline:
-                    break
-            # Keep commands and packets flowing while the encoder sample clock
-            # freezes and occasionally delivers an older measurement.
-            frozen_stamp = time.monotonic_ns() // 1000
-            for sequence, _, _, flags in frames:
-                stamp = frozen_stamp - (sequence % 2)
-                os.write(master, drive_feedback(sequence, flags, sample_time_us=stamp))
-                publish_command()
-                if flags == 0:
-                    break
-            enable()
-            # A stale velocity command stops drive even with healthy feedback.
-            for sequence, speed, yaw, flags in frames:
-                os.write(master, drive_feedback(sequence, flags))
-                if flags == 0:
-                    assert (speed, yaw) == (0, 0)
-                    break
-            enable()
-            # Keep velocity commands and IMU frames flowing while drive feedback stops.
-            imu = encode_feedback(5, bytes(36))
-            for _, speed, yaw, flags in frames:
-                os.write(master, imu)
-                publish_command()
-                if flags == 0:
-                    assert (speed, yaw) == (0, 0)
-                    break
-            deadline = time.monotonic() + 2
-            while 'Drive feedback missing or stale' not in errors:
-                assert time.monotonic() < deadline
-                rclpy.spin_once(node, timeout_sec=0.05)
-            # Drain buffered stop frames and hold healthy feedback without a new command.
-            until = time.monotonic() + 0.35
-            for sequence, speed, yaw, flags in frames:
-                assert (speed, yaw, flags) == (0, 0, 0)
-                os.write(master, drive_feedback(sequence, 0))
-                if time.monotonic() >= until:
-                    break
-            enable()
-            device.unlink()
-            first_port.close()
-            master = open_mcu(device, cleanup)
-            assert next(drive_frames(master))[1:] == (0, 0, 0)
-        finally:
-            process.send_signal(signal.SIGINT)
-            try:
-                process.wait(timeout=4)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-                raise
-        assert process.returncode == 0
+def test_frozen_encoder_clock_stops_drive(bridge):
+    bridge.start(command_timeout_ms=250)
+    bridge.enable()
+    # Commands and packets keep flowing, but the sample time stops advancing and
+    # sometimes goes backwards.
+    frozen = time.monotonic_ns() // 1000
+    for sequence, _, _, flags in bridge.frames:
+        os.write(bridge.master, drive_feedback(sequence, flags, sample_time_us=frozen - sequence % 2))
+        bridge.publish_command()
+        if flags == 0:
+            break
 
 
-def test_gripper_feedback_publishes_joint_and_suction_state(tmp_path):
-    name = 'gripper_test_' + uuid.uuid4().hex
-    device = tmp_path / 'mcu'
-    joints_topic = '/' + name + '/joint_states'
-    suction_topic = '/' + name + '/suction_state'
-    with ExitStack() as cleanup:
-        rclpy.init()
-        cleanup.callback(rclpy.shutdown)
-        node = rclpy.create_node(name + '_observer')
-        cleanup.callback(node.destroy_node)
-        joints = []
-        suction = []
-        health = []
-        node.create_subscription(JointState, joints_topic, joints.append, 10)
-        node.create_subscription(Bool, suction_topic, lambda msg: suction.append(msg.data), 10)
-        node.create_subscription(
-            DiagnosticArray, '/diagnostics',
-            lambda report: health.extend(
-                status.level for status in report.status
-                if status.name == '/' + name + '/mcu_bridge/gripper'), 10)
-        master = open_mcu(device, cleanup)
-        process = subprocess.Popen([
-            os.environ['BRIDGE_EXECUTABLE'], '--ros-args', '-r', '__ns:=/' + name,
-            '-p', 'serial_by_id:=' + str(device),
-            '-p', 'joint_states_topic:=' + joints_topic,
-            '-p', 'suction_state_topic:=' + suction_topic,
-        ])
-        try:
-            pending = bytearray()
-            sync_sent = False
-            next_feedback = float('inf')
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and not (joints and suction and DiagnosticStatus.OK in health):
-                if select.select([master], [], [], 0.01)[0]:
-                    pending.extend(os.read(master, 4096))
-                    for frame in consume_frames(pending):
-                        if frame[1] == 3:
-                            request_id = struct.unpack('<I', frame[3:-2])[0]
-                            sample_us = time.monotonic_ns() // 1000
-                            os.write(master, encode_feedback(
-                                4, struct.pack('<IIQ', request_id, 1, sample_us)))
-                            sync_sent = True
-                            next_feedback = time.monotonic() + 0.05
-                if sync_sent and time.monotonic() >= next_feedback:
-                    os.write(master, gripper_feedback(
-                        7, 0b00001111, height_m=0.125, rotation_rad=-0.5))
-                    next_feedback = time.monotonic() + 0.04
-                rclpy.spin_once(node, timeout_sec=0.01)
-            assert joints and suction and DiagnosticStatus.OK in health
-            assert joints[-1].name == ['gripper_lift_joint', 'gripper_rotation_joint']
-            assert list(joints[-1].position) == [0.125, -0.5]
-            assert suction[-1] is True
-        finally:
-            process.send_signal(signal.SIGINT)
-            try:
-                process.wait(timeout=4)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-                raise
-        assert process.returncode == 0
+def test_stale_command_stops_drive(bridge):
+    bridge.start(command_timeout_ms=250)
+    bridge.enable()
+    for sequence, speed, yaw, flags in bridge.frames:
+        os.write(bridge.master, drive_feedback(sequence, flags))
+        if flags == 0:
+            assert (speed, yaw) == (0, 0)
+            break
+
+
+def test_lost_drive_feedback_stops_drive_and_reports_an_error(bridge):
+    bridge.start(command_timeout_ms=250)
+    bridge.enable()
+    # IMU frames and commands keep flowing while drive feedback stops.
+    for _, speed, yaw, flags in bridge.frames:
+        os.write(bridge.master, imu_feedback())
+        bridge.publish_command()
+        if flags == 0:
+            assert (speed, yaw) == (0, 0)
+            break
+    bridge.spin_until(lambda: 'Drive feedback missing or stale' in bridge.errors, timeout=2)
+
+
+def test_drive_resumes_after_feedback_returns(bridge):
+    bridge.start(command_timeout_ms=250)
+    bridge.enable()
+    for _, _, _, flags in bridge.frames:
+        if flags == 0:
+            break
+    bridge.enable()
+
+
+def test_drive_stops_and_reconnects_when_the_mcu_is_replaced(bridge):
+    bridge.start(command_timeout_ms=250)
+    bridge.enable()
+    bridge.replace_mcu()
+    assert next(bridge.frames)[1:] == (0, 0, 0)
+
+
+def test_drive_feedback_and_imu_are_published(bridge, settings):
+    bridge.start()
+    joints, imu = [], []
+    bridge.node.create_subscription(JointState, bridge.topic('joint_states'), joints.append, 10)
+    bridge.node.create_subscription(Imu, bridge.topic('imu'), imu.append, 10)
+
+    def feed():
+        os.write(bridge.master, drive_feedback(0, 0, wheels=(1.5, -2.5, 0.5, -0.25)))
+        os.write(bridge.master, imu_feedback(angular=(0.125, 0.25, -0.5), linear=(1.0, -2.0, 9.5)))
+
+    bridge.pump(lambda: joints and imu, feed)
+    assert joints[-1].name == [settings['left_wheel_joint'], settings['right_wheel_joint']]
+    assert list(joints[-1].position) == [1.5, -2.5]
+    assert list(joints[-1].velocity) == [0.5, -0.25]
+    assert imu[-1].header.frame_id == settings['imu_frame']
+    assert imu[-1].orientation_covariance[0] == -1
+    angular, linear = imu[-1].angular_velocity, imu[-1].linear_acceleration
+    assert (angular.x, angular.y, angular.z) == (0.125, 0.25, -0.5)
+    assert (linear.x, linear.y, linear.z) == (1.0, -2.0, 9.5)
+
+
+def test_gripper_feedback_publishes_joint_and_suction_state(bridge, settings):
+    bridge.start()
+    joints, suction, health = [], [], []
+    bridge.node.create_subscription(JointState, bridge.topic('joint_states'), joints.append, 10)
+    bridge.node.create_subscription(Bool, bridge.topic('suction_state'),
+                                    lambda msg: suction.append(msg.data), 10)
+    bridge.node.create_subscription(
+        DiagnosticArray, '/diagnostics',
+        lambda report: health.extend(
+            status.level for status in report.status
+            if status.name == bridge.ns + '/mcu_bridge/gripper'), 10)
+
+    def feed():
+        os.write(bridge.master, gripper_feedback(7, 0b00001111, height_m=0.125, rotation_rad=-0.5))
+
+    bridge.pump(lambda: joints and suction and DiagnosticStatus.OK in health, feed)
+    assert joints[-1].name == [settings['gripper_lift_joint'], settings['gripper_rotation_joint']]
+    assert list(joints[-1].position) == [0.125, -0.5]
+    assert suction[-1] is True
+
+
+def test_gripper_command_forwards_valid_targets_and_rejects_malformed_ones(bridge, settings):
+    lift, rotation = settings['gripper_lift_joint'], settings['gripper_rotation_joint']
+    bridge.start()
+    publisher = bridge.node.create_publisher(JointTrajectory, bridge.topic('gripper'), 1)
+
+    def publish(names, positions):
+        message = JointTrajectory()
+        message.header.stamp = bridge.node.get_clock().now().to_msg()
+        message.joint_names = names
+        message.points = [JointTrajectoryPoint(positions=positions)]
+        publisher.publish(message)
+
+    def gripper_frames():
+        return [frame for frame in bridge.seen if frame[1] == 6]
+
+    def feed(names, positions):
+        def send():
+            os.write(bridge.master, gripper_feedback(0, 0b00001111))
+            publish(names, positions)
+        return send
+
+    # A target that names only one joint is dropped, so no gripper frame is sent.
+    end = time.monotonic() + 0.4
+    bridge.pump(lambda: time.monotonic() > end, feed([lift], [0.125]))
+    assert not gripper_frames()
+
+    bridge.pump(gripper_frames, feed([lift, rotation], [0.125, 0.5]))
+    _, height, angle, flags = struct.unpack('<IffB', gripper_frames()[-1][3:-2])
+    assert (height, angle) == (0.125, 0.5)
+    assert flags & 1

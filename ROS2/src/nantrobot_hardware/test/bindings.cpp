@@ -32,6 +32,35 @@ PYBIND11_MODULE(_mcu, module) {
       }
       return result;
     })
+    .def("consume_drive", [](FrameDecoder &decoder, const std::string &bytes) {
+      py::list result;
+      for (const auto &message : decoder.consume(
+             reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size())) {
+        if (const auto *feedback = std::get_if<DriveFeedback>(&message))
+          result.append(py::make_tuple(feedback->boot_id, feedback->sample_time_us,
+                                       feedback->left_wheel_position_rad,
+                                       feedback->right_wheel_position_rad,
+                                       feedback->left_wheel_speed_radps,
+                                       feedback->right_wheel_speed_radps,
+                                       feedback->last_applied_sequence, feedback->status));
+      }
+      return result;
+    })
+    .def("consume_imu", [](FrameDecoder &decoder, const std::string &bytes) {
+      py::list result;
+      for (const auto &message : decoder.consume(
+             reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size())) {
+        if (const auto *feedback = std::get_if<ImuFeedback>(&message))
+          result.append(py::make_tuple(feedback->boot_id, feedback->sample_time_us,
+                                       feedback->angular_velocity_x_radps,
+                                       feedback->angular_velocity_y_radps,
+                                       feedback->angular_velocity_z_radps,
+                                       feedback->linear_acceleration_x_mps2,
+                                       feedback->linear_acceleration_y_mps2,
+                                       feedback->linear_acceleration_z_mps2));
+      }
+      return result;
+    })
     .def("consume_replies", [](FrameDecoder &decoder, const std::string &bytes) {
       py::list result;
       for (const auto &message : decoder.consume(

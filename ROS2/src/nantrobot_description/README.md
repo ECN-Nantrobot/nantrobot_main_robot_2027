@@ -22,6 +22,8 @@ Pass `robot_config:=...` to use other dimensions.
 
 ## Tests
 
+The tests check the footprint rectangle, the carrying extension, and rejection of invalid dimensions.
+
 ```sh
 colcon build --packages-select nantrobot_description --cmake-args -DBUILD_TESTING=ON
 colcon test --packages-select nantrobot_description --return-code-on-test-failure

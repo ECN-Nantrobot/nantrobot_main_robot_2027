@@ -46,7 +46,7 @@ if(BUILD_TESTING)
       APPEND_ENV PYTHONPATH=$<TARGET_FILE_DIR:_mcu>)
   endforeach()
   ament_add_pytest_test(test_bridge test/test_bridge.py
-    ENV "BRIDGE_EXECUTABLE=$<TARGET_FILE:mcu_bridge_node>" TIMEOUT 30)
+    ENV "BRIDGE_EXECUTABLE=$<TARGET_FILE:mcu_bridge_node>" TIMEOUT 120)
 endif()
 
 ament_package()

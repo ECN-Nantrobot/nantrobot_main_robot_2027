@@ -31,6 +31,8 @@ ros2 launch nantrobot_control control.launch.xml
 
 ## Tests
 
+`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, teleop priority and fallback, the smoother's speed limit, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
+
 ```sh
 colcon build --packages-up-to nantrobot_control --cmake-args -DBUILD_TESTING=ON
 source install/setup.bash
@@ -44,7 +46,7 @@ colcon test-result --test-result-base build/nantrobot_control --verbose
 | --- | --- |
 | [`launch/control.launch.xml`](launch/control.launch.xml)<br>[`config/behaviors.yaml`](config/behaviors.yaml)<br>[`config/twist_mux.yaml`](config/twist_mux.yaml)<br>[`config/velocity_smoother.yaml`](config/velocity_smoother.yaml) | Behavior server, command mux and velocity smoother. |
 | [`launch/collision_monitor.launch.xml`](launch/collision_monitor.launch.xml)<br>[`config/collision_monitor.yaml`](config/collision_monitor.yaml) | Optional final command filter. `control.launch.xml` starts it when `enable_collision_monitor:=true`. |
-| [`test/follow_path.py`](test/follow_path.py) | End-to-end path following test from goal to serial frames. |
+| [`test/test_command_pipeline.py`](test/test_command_pipeline.py)<br>[`test/conftest.py`](test/conftest.py) | Command pipeline tests and the simulated base they run against. |
 | [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 
 ## Algorithms
@@ -57,7 +59,7 @@ colcon test-result --test-result-base build/nantrobot_control --verbose
 
 `twist_mux` has a lock on `/control/lock/game_on` (`std_msgs/msg/Bool`) at priority 100. While it is `true`, every input is blocked: path following (70), behaviors (80) and teleop (90). The lock has no timeout, so it stays at the last value it received.
 
-`control.launch.xml` publishes `true` once at start, so the robot is locked until something publishes `false`. Pass `lock_on_start:=false` to skip it. Nothing is locked if the lock never receives a message. Restarting `twist_mux` also clears it, so republish the lock after a restart.
+`control.launch.xml` publishes `true` once at start, so the robot is locked until something publishes `false`. Pass `lock_on_start:=false` to skip it. Nothing is locked if the lock never receives a message. Restarting `twist_mux` also clears it, so the owner of the lock republishes it. Strategy owns it during a match.
 
 ### [Velocity Smoother](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/velocity_smoother/)
 
@@ -114,7 +116,8 @@ These are the contracts with the other packages.
 
 | Direction | Contract |
 | --- | --- |
-| Strategy → control | Publish `std_msgs/msg/Bool` on `/control/lock/game_on`. `true` blocks all motion, including teleop, and `false` releases it. Control publishes `true` once at start. Strategy releases it when the match starts and sets it again when the match ends. Only one node should publish `false`. |
+| Strategy → control | Publish `std_msgs/msg/Bool` on `/control/lock/game_on`. `true` blocks all motion, including teleop, and `false` releases it. Strategy is the only node that publishes it after startup: `false` when the match starts, `true` when it ends. |
+| Strategy → control | Republish the current value at a few hertz, so a dropped message or a restarted `twist_mux` corrects itself. Control only publishes the first `true`, once at start. |
 
 ### `nantrobot_vision`
 
