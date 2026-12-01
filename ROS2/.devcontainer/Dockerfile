@@ -3,18 +3,16 @@ FROM ros:jazzy-ros-base
 RUN apt-get update && apt-get install -y --no-install-recommends \
     clangd \
     git \
-    lldb \
-    openssh-server \
     python3-colcon-common-extensions \
     python3-rosdep \
-    sudo \
-    systemd \
-    systemd-sysv \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /run/sshd \
-    && systemctl enable ssh
+    ros-jazzy-foxglove-bridge \
+    sudo
 
-RUN printf '\nsource /opt/ros/jazzy/setup.bash\nif [ -f /workspace/install/setup.bash ]; then source /workspace/install/setup.bash; fi\n' >> /etc/bash.bashrc
+RUN if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then rosdep init; fi
 
-STOPSIGNAL SIGRTMIN+3
-CMD ["/sbin/init"]
+RUN useradd -m -s /bin/bash nantrobot \
+    && echo 'nantrobot ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/nantrobot \
+    && chmod 0440 /etc/sudoers.d/nantrobot
+
+RUN echo 'source /opt/ros/jazzy/setup.bash' >> /etc/bash.bashrc \
+    && echo 'if [ -f /nantrobot_ws/install/setup.bash ]; then source /nantrobot_ws/install/setup.bash; fi' >> /etc/bash.bashrc

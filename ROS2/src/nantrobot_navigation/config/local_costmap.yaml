@@ -1,0 +1,13 @@
+/control/local_costmap/local_costmap:
+  ros__parameters:
+    update_frequency: 5.0
+    global_frame: odom
+    robot_base_frame: base_link
+    rolling_window: true
+    plugins: [obstacle_layer, inflation_layer]
+    obstacle_layer:
+      plugin: nav2_costmap_2d::ObstacleLayer
+      observation_sources: ""
+    inflation_layer:
+      plugin: nav2_costmap_2d::InflationLayer
+      inflation_radius: 0.18

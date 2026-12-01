@@ -1,0 +1,18 @@
+[Unit]
+Description=Nantrobot ROS 2 bring-up
+After=network.target
+
+[Service]
+Type=simple
+User=nantrobot
+Environment=WORKSPACE=/home/nantrobot/nantrobot_ws
+Environment=ROS_LOG_DIR=/var/tmp/nantrobot_ros_logs
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source "$WORKSPACE/install/setup.bash" && exec ros2 launch nantrobot_bringup robot.launch.xml'
+KillSignal=SIGINT
+TimeoutStopSec=15
+Restart=on-failure
+RestartSec=3
+SupplementaryGroups=dialout
+
+[Install]
+WantedBy=multi-user.target

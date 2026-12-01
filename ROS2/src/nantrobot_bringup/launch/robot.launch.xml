@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<launch>
+  <include file="$(find-pkg-share nantrobot_hardware)/launch/hardware.launch.xml" />
+  <include file="$(find-pkg-share nantrobot_description)/launch/description.launch.xml" />
+  <include file="$(find-pkg-share nantrobot_control)/launch/control.launch.xml" />
+  <include file="$(find-pkg-share nantrobot_navigation)/launch/navigation.launch.xml" />
+</launch>

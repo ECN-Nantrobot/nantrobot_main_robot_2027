@@ -3,26 +3,32 @@
   "build": {
     "dockerfile": "Dockerfile"
   },
-  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
-  "workspaceFolder": "/workspace",
-  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/nantrobot_ws,type=bind,consistency=cached",
+  "workspaceFolder": "/nantrobot_ws",
+  "remoteUser": "nantrobot",
+  "forwardPorts": [9002, 8765],
+  "portsAttributes": {
+    "9002": {
+      "label": "Gazebo Web Visualization"
+    },
+    "8765": {
+      "label": "Foxglove Bridge"
+    }
+  },
+  "postCreateCommand": "bash /nantrobot_ws/.devcontainer/setup.sh",
+  "waitFor": "postCreateCommand",
   "customizations": {
     "vscode": {
       "extensions": [
-        "kilocode.kilo-code",
         "llvm-vs-code-extensions.vscode-clangd",
-        "ms-vscode.cmake-tools",
         "ms-python.python",
-        "ranch-hand-robotics.rde-ros-2",
         "redhat.vscode-xml",
         "redhat.vscode-yaml"
       ],
       "settings": {
         "clangd.arguments": [
-          "--compile-commands-dir=/workspace/build/nantrobot_control"
-        ],
-        "C_Cpp.intelliSenseEngine": "disabled",
-        "cmake.sourceDirectory": "/workspace/src/nantrobot_control"
+          "--compile-commands-dir=/nantrobot_ws/build"
+        ]
       }
     }
   }

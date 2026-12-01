@@ -187,7 +187,7 @@ def test_gripper_feedback_publishes_joint_and_suction_state(tmp_path):
                             next_feedback = time.monotonic() + 0.05
                 if sync_sent and time.monotonic() >= next_feedback:
                     os.write(master, gripper_feedback(
-                        7, 0b00000111, height_m=0.125, rotation_rad=-0.5))
+                        7, 0b00001111, height_m=0.125, rotation_rad=-0.5))
                     next_feedback = time.monotonic() + 0.04
                 rclpy.spin_once(node, timeout_sec=0.01)
             assert joints and suction and DiagnosticStatus.OK in health

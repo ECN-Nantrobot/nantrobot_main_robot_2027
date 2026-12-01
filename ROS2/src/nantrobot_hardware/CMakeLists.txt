@@ -39,13 +39,13 @@ if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
   find_package(Python3 REQUIRED COMPONENTS Interpreter Development)
   find_package(pybind11 REQUIRED)
-  pybind11_add_module(_mcu test/mcu/bindings.cpp src/protocol/clock_sync.cpp)
+  pybind11_add_module(_mcu test/bindings.cpp src/protocol/clock_sync.cpp)
   target_link_libraries(_mcu PRIVATE mcu_protocol rclcpp::rclcpp)
   foreach(suite protocol clock_sync)
-    ament_add_pytest_test(test_${suite} test/mcu/test_${suite}.py
+    ament_add_pytest_test(test_${suite} test/test_${suite}.py
       APPEND_ENV PYTHONPATH=$<TARGET_FILE_DIR:_mcu>)
   endforeach()
-  ament_add_pytest_test(test_bridge test/mcu/test_bridge.py
+  ament_add_pytest_test(test_bridge test/test_bridge.py
     ENV "BRIDGE_EXECUTABLE=$<TARGET_FILE:mcu_bridge_node>" TIMEOUT 30)
 endif()
 
