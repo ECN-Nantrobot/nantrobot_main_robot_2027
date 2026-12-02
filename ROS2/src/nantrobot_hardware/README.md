@@ -19,6 +19,16 @@ ros2 launch nantrobot_hardware hardware.launch.xml
 ```
 
 
+## Recording a run
+
+Recording is off by default. Enable it at launch:
+
+```sh
+ros2 launch nantrobot_hardware hardware.launch.xml record:=true
+```
+
+It records what the bridge reads and writes: `/control/cmd_vel`, the gripper commands and suction state under `/control/gripper/`, `/joint_states`, `/imu/data_raw` and `/diagnostics`. Bags are MCAP files in `~/bags`, named `nantrobot_hardware_<date-time>`, and split every 200 MB. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics. Open them in [Foxglove](https://foxglove.dev/download).
+
 ## Tests
 
 The build compiles a test-only Python binding for the codec and clock sync. The protocol tests check the wire format and recovery from corrupt frames. The bridge tests run the node against a simulated serial port and check drive safety (stale commands, lost or frozen feedback, reconnect), the published wheel, IMU and gripper data, and rejected gripper commands.

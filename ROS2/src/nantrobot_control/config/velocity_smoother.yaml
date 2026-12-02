@@ -5,8 +5,8 @@
     smoothing_frequency: 25.0
     feedback: OPEN_LOOP
     scale_velocities: false
-    max_velocity: [0.3, 0.0, 1.0]
-    min_velocity: [-0.3, 0.0, -1.0]
-    max_accel: [0.5, 0.0, 1.5]
-    max_decel: [-0.8, 0.0, -2.0]
+    max_velocity: [1.0, 0.0, 3.0]
+    min_velocity: [-1.0, 0.0, -3.0]
+    max_accel: [1.0, 0.0, 4.0]
+    max_decel: [-1.2, 0.0, -5.0]
     velocity_timeout: 0.15

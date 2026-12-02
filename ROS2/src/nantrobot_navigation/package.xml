@@ -18,6 +18,9 @@
   <exec_depend>nav2_lifecycle_manager</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ros2bag</test_depend>
+  <test_depend>rosbag2_storage_mcap</test_depend>
+  <test_depend>std_msgs</test_depend>
   <test_depend>domain_coordinator</test_depend>
   <test_depend>action_msgs</test_depend>
   <test_depend>bond</test_depend>

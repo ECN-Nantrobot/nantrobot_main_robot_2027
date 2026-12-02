@@ -8,9 +8,8 @@ install(DIRECTORY launch config
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
-  foreach(suite path_tracking local_costmap)
-    ament_add_pytest_test(test_${suite} test/test_${suite}.py TIMEOUT 120)
-  endforeach()
+  # One pytest session for the whole folder, so the tests share one stack and one bag.
+  ament_add_pytest_test(test_navigation test TIMEOUT 180)
 endif()
 
 ament_package()

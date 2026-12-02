@@ -1,7 +1,8 @@
 """Runs the control launch with the collision monitor against a simulated base."""
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import math
 import os
+from pathlib import Path
 import signal
 import struct
 import subprocess
@@ -19,10 +20,37 @@ from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import PointCloud2, PointField
-from std_msgs.msg import Bool
+from std_msgs.msg import Bool, String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
+# Recorded when TEST_BAG_DIR is set.
+TOPICS = r'^/control/(cmd_vel(/.*)?|lock/game_on|local_costmap/.*)$|^/(tf|tf_static|odometry/filtered|objects/points|test/name)$'
+
 FOOTPRINT = ((0.21, 0.1225), (0.21, -0.1225), (-0.13, -0.1225), (-0.13, 0.1225))
+
+
+@contextmanager
+def recording(name, topics):
+    """Record a bag of the matching topics to $TEST_BAG_DIR while the block runs. Off when unset."""
+    root = os.environ.get('TEST_BAG_DIR')
+    if not root:
+        yield
+        return
+    Path(root).mkdir(parents=True, exist_ok=True)
+    output = Path(root) / time.strftime(f'{name}_%Y%m%d-%H%M%S')
+    recorder = subprocess.Popen(
+        ['ros2', 'bag', 'record', '--storage', 'mcap', '--regex', topics, '--output', str(output)],
+        start_new_session=True)
+    try:
+        yield
+    finally:
+        # SIGINT lets the recorder close the bag and write its metadata.
+        os.killpg(recorder.pid, signal.SIGINT)
+        try:
+            recorder.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(recorder.pid, signal.SIGKILL)
+            recorder.wait()
 
 
 class Harness:
@@ -36,6 +64,7 @@ class Harness:
             for name in ('teleop', 'nav')}
         self.held = {}
         self.lock_publisher = node.create_publisher(Bool, '/control/lock/game_on', 1)
+        self.marker = node.create_publisher(String, '/test/name', 10)
         self.points_publisher = node.create_publisher(PointCloud2, '/objects/points', 1)
         self.footprint = node.create_publisher(PolygonStamped, '/control/local_costmap/published_footprint', 1)
         # The behavior server's subscriber asks for transient-local durability, like the real costmap.
@@ -44,6 +73,7 @@ class Harness:
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.output = []
         self.locked = None
+        self.held_lock = None
         node.create_subscription(TwistStamped, '/control/cmd_vel', self._output, 10)
         node.create_subscription(Bool, '/control/lock/game_on', self._lock, 10)
         self.points = PointCloud2()
@@ -59,6 +89,7 @@ class Harness:
 
     def _lock(self, msg):
         self.locked = msg.data
+
 
     def _output(self, msg):
         self.output.append((time.monotonic(), msg.twist.linear.x))
@@ -85,6 +116,8 @@ class Harness:
         self.held.pop(name, None)
 
     def lock(self, locked):
+        """Hold the lock at this value, republishing it every step as strategy does."""
+        self.held_lock = locked
         self.lock_publisher.publish(Bool(data=locked))
 
     def obstacle_ahead(self, present):
@@ -114,6 +147,8 @@ class Harness:
         self.odom.publish(sample)
         self.points.header.stamp = stamp
         self.points_publisher.publish(self.points)
+        if self.held_lock is not None:
+            self.lock_publisher.publish(Bool(data=self.held_lock))
         for name, speed in self.held.items():
             command = TwistStamped()
             command.header.stamp = stamp
@@ -161,13 +196,14 @@ class Harness:
         return pending.result().get_result_async()
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(scope='session')
 def control():
     with ExitStack() as cleanup:
         environment = dict(
             os.environ, ROS_DOMAIN_ID=str(cleanup.enter_context(domain_id())),
             ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
         os.environ.update(environment)
+        cleanup.enter_context(recording('nantrobot_control', TOPICS))
         process = subprocess.Popen(
             ['ros2', 'launch', 'nantrobot_control', 'control.launch.xml',
              'enable_collision_monitor:=true'],
@@ -205,3 +241,9 @@ def control():
             lambda: [p.node_name for p in node.get_publishers_info_by_topic('/control/cmd_vel')]
             == ['collision_monitor'])
         yield harness
+
+
+@pytest.fixture(autouse=True)
+def mark_test(request, control):
+    """Publish each test's name, so a recorded bag shows where every test starts."""
+    control.marker.publish(String(data=request.node.name))

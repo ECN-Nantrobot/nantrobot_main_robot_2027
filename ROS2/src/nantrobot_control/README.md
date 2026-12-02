@@ -29,9 +29,27 @@ For normal launch:
 ros2 launch nantrobot_control control.launch.xml
 ```
 
+## Recording a run
+
+Recording is off by default. Enable it at launch:
+
+```sh
+ros2 launch nantrobot_control control.launch.xml record:=true
+```
+
+It writes an MCAP bag in `~/bags` named `nantrobot_control_<date-time>` (split every 200 MB) with the topics this package reads or writes: the command chain (`/control/cmd_vel/*`), the behavior actions, the lock, the footprint, `/objects/points` for the collision monitor, and the transforms. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics, such as `/odometry/filtered` for comparing commands with the robot's response. `/objects/points` can be large, so drop it from `bag_topics` if the bags grow too fast.
+
+To plot a run, open the bag in [Foxglove](https://foxglove.dev/download) and add a Plot panel. Useful paths:
+
+- `/control/cmd_vel/teleop.twist.linear.x`, `/control/cmd_vel/nav.twist.linear.x`, `/control/cmd_vel/behavior.twist.linear.x`: what each input asked for.
+- `/control/cmd_vel/raw.twist.linear.x`: the mux output, before smoothing.
+- `/control/cmd_vel.twist.linear.x`: the final command.
+- The same paths with `angular.z` for yaw rate.
+- `/control/lock/game_on.data`: the lock.
+
 ## Tests
 
-`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, teleop priority and fallback, the smoother's speed limit, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
+`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml`, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
 
 ```sh
 colcon build --packages-up-to nantrobot_control --cmake-args -DBUILD_TESTING=ON
@@ -39,6 +57,8 @@ source install/setup.bash
 colcon test --packages-select nantrobot_control --return-code-on-test-failure
 colcon test-result --test-result-base build/nantrobot_control --verbose
 ```
+
+Set `TEST_BAG_DIR` to record the run to an MCAP bag, one per package, with each test's name on `/test/name` so you can see where it starts. For example, `TEST_BAG_DIR=/nantrobot_ws/.local/bags colcon test --packages-select nantrobot_control`.
 
 ## Package layout
 
@@ -59,7 +79,7 @@ colcon test-result --test-result-base build/nantrobot_control --verbose
 
 `twist_mux` has a lock on `/control/lock/game_on` (`std_msgs/msg/Bool`) at priority 100. While it is `true`, every input is blocked: path following (70), behaviors (80) and teleop (90). The lock has no timeout, so it stays at the last value it received.
 
-`control.launch.xml` publishes `true` once at start, so the robot is locked until something publishes `false`. Pass `lock_on_start:=false` to skip it. Nothing is locked if the lock never receives a message. Restarting `twist_mux` also clears it, so the owner of the lock republishes it. Strategy owns it during a match.
+`control.launch.xml` publishes `true` once, so the robot is locked until something publishes `false`. It waits until `twist_mux` is subscribed and publishes to every subscriber seen by then, so a bag recorder or Foxglove can't take the message before the mux does. Pass `lock_on_start:=false` to skip it. Nothing is locked if the lock never receives a message. Restarting `twist_mux` also clears it, so the owner of the lock republishes it. Strategy owns it during a match.
 
 ### [Velocity Smoother](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/velocity_smoother/)
 
@@ -117,7 +137,7 @@ These are the contracts with the other packages.
 | Direction | Contract |
 | --- | --- |
 | Strategy → control | Publish `std_msgs/msg/Bool` on `/control/lock/game_on`. `true` blocks all motion, including teleop, and `false` releases it. Strategy is the only node that publishes it after startup: `false` when the match starts, `true` when it ends. |
-| Strategy → control | Republish the current value at a few hertz, so a dropped message or a restarted `twist_mux` corrects itself. Control only publishes the first `true`, once at start. |
+| Strategy → control | Republish the current value at a few hertz, so a dropped message or a restarted `twist_mux` corrects itself. Control publishes `true` once at start. |
 
 ### `nantrobot_vision`
 

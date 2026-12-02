@@ -20,6 +20,16 @@ ros2 launch nantrobot_navigation navigation.launch.xml use_objects_map:=false
 
 With `use_objects_map:=false`, the costmap then cannot see the boxes, so use this only on the bench and in tests.
 
+## Recording a run
+
+Recording is off by default. Enable it at launch:
+
+```sh
+ros2 launch nantrobot_navigation navigation.launch.xml record:=true
+```
+
+It records what navigation reads and writes: odometry, the speed limit, the `follow_path` action, the nav command, the local costmap and footprint, the plans, the object map and the transforms. Bags are MCAP files in `~/bags`, named `nantrobot_navigation_<date-time>`, and split every 200 MB. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics. Open them in [Foxglove](https://foxglove.dev/download).
+
 ## Tests
 
 `test/` launches navigation with a simulated base and a one-cell object map. The path tracking tests check a straight path, the turn in place before a misaligned path, and stopping before an obstacle. The costmap tests check that the object cell is lethal, that inflation stops at its radius, and that free space stays free.
@@ -30,6 +40,8 @@ source install/setup.bash
 colcon test --packages-select nantrobot_navigation --return-code-on-test-failure
 colcon test-result --test-result-base build/nantrobot_navigation --verbose
 ```
+
+Set `TEST_BAG_DIR` to record the run to an MCAP bag, one per package, with each test's name on `/test/name` so you can see where it starts. For example, `TEST_BAG_DIR=/nantrobot_ws/.local/bags colcon test --packages-select nantrobot_navigation`.
 
 ## Package layout
 

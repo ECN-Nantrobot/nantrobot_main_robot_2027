@@ -14,8 +14,24 @@
 
   <arg name="lock_on_start" default="true" />
 
+  <!-- Records the topics this package reads or writes. See "Recording a run" in the README. -->
+  <arg name="record" default="false" />
+  <arg name="bag_dir" default="$(env HOME)/bags" />
+  <arg name="bag_topics"
+    default="^/control/(cmd_vel(/.*)?|lock/game_on|(backup|spin|drive_on_heading)/.*|local_costmap/published_footprint)$|^/(tf|tf_static|objects/points)$" />
+
+  <!-- Publishes the lock once, after twist_mux is subscribed, and to every subscriber seen by then, so a
+       bag recorder or Foxglove cannot take the message first. No substitutions: launch splits the text around them. -->
   <executable if="$(var lock_on_start)" output="screen"
-    cmd="ros2 topic pub --once /control/lock/game_on std_msgs/msg/Bool '{data: true}'" />
+    cmd="bash -c 'until ros2 topic info -v /control/lock/game_on | grep -q &quot;Node name: twist_mux&quot;; do sleep 0.2; done; n=`ros2 topic info /control/lock/game_on | awk &quot;/Subscription count/ {print \$3}&quot;`; exec ros2 topic pub --once -w $n /control/lock/game_on std_msgs/msg/Bool &quot;{data: true}&quot;'" />
+
+  <!-- The shell command holds no substitutions, because launch splits the text around them. -->
+  <executable if="$(var record)" output="screen"
+    cmd="bash -c 'mkdir -p &quot;$BAG_DIR&quot; &amp;&amp; exec ros2 bag record --storage mcap --max-bag-size 200000000 --regex &quot;$BAG_TOPICS&quot; --output &quot;$BAG_DIR&quot;/&quot;$BAG_PREFIX&quot;_`date +%Y%m%d-%H%M%S`'">
+    <env name="BAG_DIR" value="$(var bag_dir)" />
+    <env name="BAG_TOPICS" value="$(var bag_topics)" />
+    <env name="BAG_PREFIX" value="nantrobot_control" />
+  </executable>
 
   <let name="smoother_output" value="/control/cmd_vel/smoothed" if="$(var enable_collision_monitor)" />
   <let name="smoother_output" value="/control/cmd_vel" unless="$(var enable_collision_monitor)" />
