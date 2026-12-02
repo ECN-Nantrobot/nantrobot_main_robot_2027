@@ -30,4 +30,17 @@
     <param name="autostart" value="$(var autostart)" />
     <param name="node_names" value="['controller_server']" />
   </node>
+
+  <!-- Records the topics this package reads or writes. See "Recording a run" in the README. -->
+  <arg name="record" default="false" />
+  <arg name="bag_dir" default="$(env HOME)/bags" />
+  <arg name="bag_topics"
+    default="^/control/(cmd_vel/nav|speed_limit|follow_path/.*|local_costmap/.*|local_plan|received_global_plan|transformed_global_plan)$|^/(odometry/filtered|objects/map|tf|tf_static)$" />
+  <!-- The shell command holds no substitutions, because launch splits the text around them. -->
+  <executable if="$(var record)" output="screen"
+    cmd="bash -c 'mkdir -p &quot;$BAG_DIR&quot; &amp;&amp; exec ros2 bag record --storage mcap --max-bag-size 200000000 --regex &quot;$BAG_TOPICS&quot; --output &quot;$BAG_DIR&quot;/&quot;$BAG_PREFIX&quot;_`date +%Y%m%d-%H%M%S`'">
+    <env name="BAG_DIR" value="$(var bag_dir)" />
+    <env name="BAG_TOPICS" value="$(var bag_topics)" />
+    <env name="BAG_PREFIX" value="nantrobot_navigation" />
+  </executable>
 </launch>

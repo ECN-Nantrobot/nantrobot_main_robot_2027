@@ -1,5 +1,5 @@
 """Start the robot launch against a simulated MCU and drive a path through the whole stack."""
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
 import pty
@@ -23,10 +23,38 @@ from rclpy.action import ActionClient
 import yaml
 
 
+# Recorded when TEST_BAG_DIR is set.
+TOPICS = r'^/control/.*|^/(tf|tf_static|odometry/filtered|joint_states|imu/data_raw|diagnostics)$'
+
+@contextmanager
+def recording(name, topics):
+    """Record a bag of the matching topics to $TEST_BAG_DIR while the block runs. Off when unset."""
+    root = os.environ.get('TEST_BAG_DIR')
+    if not root:
+        yield
+        return
+    Path(root).mkdir(parents=True, exist_ok=True)
+    output = Path(root) / time.strftime(f'{name}_%Y%m%d-%H%M%S')
+    recorder = subprocess.Popen(
+        ['ros2', 'bag', 'record', '--storage', 'mcap', '--regex', topics, '--output', str(output)],
+        start_new_session=True)
+    try:
+        yield
+    finally:
+        # SIGINT lets the recorder close the bag and write its metadata.
+        os.killpg(recorder.pid, signal.SIGINT)
+        try:
+            recorder.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(recorder.pid, signal.SIGKILL)
+            recorder.wait()
+
+
 def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, monkeypatch):
     with ExitStack() as cleanup:
         monkeypatch.setenv('ROS_DOMAIN_ID', str(cleanup.enter_context(domain_id())))
         monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+        cleanup.enter_context(recording('nantrobot_bringup', TOPICS))
         master, slave = pty.openpty()
         cleanup.callback(os.close, master)
         cleanup.callback(os.close, slave)
@@ -72,6 +100,7 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
         sample.pose.pose.orientation.w = 1.0
         buffer = bytearray()
         x = speed = 0.0
+        held_lock = None
         previous = time.monotonic()
 
         def step_until(condition, timeout=20):
@@ -98,6 +127,8 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
                 sample.twist.twist.linear.x = speed
                 tf.sendTransform(transform)
                 odom.publish(sample)
+                if held_lock is not None:
+                    lock.publish(Bool(data=held_lock))
                 rclpy.spin_once(node, timeout_sec=0.02)
                 time.sleep(0.005)
 
@@ -109,7 +140,7 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
         node.create_subscription(
             Status, '/control/bond', lambda status: status.active and active.add(status.id), 10)
         step_until(lambda: {'controller_server', 'velocity_smoother'} <= active, 60)
-        # The launch engages the lock with a one-off publish, which lands shortly after startup.
+        # The launch publishes the lock once, after twist_mux is up.
         step_until(lambda: True in locked, 30)
         client = ActionClient(node, FollowPath, '/control/follow_path')
         step_until(client.server_is_ready)
@@ -132,7 +163,8 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
         step_until(lambda: time.monotonic() >= end)
         assert x == 0.0 and speed == 0.0
 
-        lock.publish(Bool(data=False))
+        # Release the lock and keep republishing it, as strategy does.
+        held_lock = False
         step_until(result.done)
         assert result.result().status == GoalStatus.STATUS_SUCCEEDED
         assert abs(x - 1.0) <= 0.26

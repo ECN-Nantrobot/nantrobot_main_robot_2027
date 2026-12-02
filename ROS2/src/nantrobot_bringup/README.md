@@ -22,6 +22,10 @@ The robot starts locked: control blocks path following and behaviors until the [
 ros2 topic pub --once /control/lock/game_on std_msgs/msg/Bool '{data: false}'
 ```
 
+### Recording a run
+
+`robot.launch.xml` and `teleop.launch.xml` take `record:=true` and write one bag with everything the stack reads and writes: the command chain, the lock, the actions, the costmap, wheel and IMU data, odometry, diagnostics, the transforms and `/teleop/joy`. It's one bag for the whole stack, so the launches it includes don't record on their own. The bag is an MCAP file in `~/bags`, named `nantrobot_bringup_<date-time>`. Pass `bag_dir:=...` or `bag_topics:=...` to change where and what. To record at boot, add `record:=true` to the `ExecStart` line of the service.
+
 ### Teleop
 
 Teleop is a standalone launch for driving the robot around with an Xbox controller. It starts hardware, description and control itself, so do not run it alongside `robot.launch.xml`.
@@ -46,6 +50,8 @@ sudo systemctl restart nantrobot
 
 The service runs `robot.launch.xml` with its defaults and restarts it after a crash. To change arguments, edit the `ExecStart` line.
 
+Before each start the service runs [`scripts/prune_bags.sh`](scripts/prune_bags.sh), which deletes the oldest bags in `BAG_DIR` until the folder is under `BAG_MAX_MB` (5000 by default; both are set in the service). It only removes folders that contain a bag (`metadata.yaml` or an `.mcap` file), runs before the new bag exists, and a failure doesn't stop the robot from starting. Run it by hand with `BAG_MAX_MB=1000 install/nantrobot_bringup/lib/nantrobot_bringup/prune_bags.sh`.
+
 ## Tests
 
 `test_launch_files.py` checks that every launch file parses, every config loads, and every file a launch names exists. `test_robot.py` starts `robot.launch.xml` against a simulated MCU, checks that the robot does not move while locked, then releases the lock and checks that a path reaches the serial port.
@@ -57,13 +63,15 @@ colcon test --packages-select nantrobot_bringup --return-code-on-test-failure
 colcon test-result --test-result-base build/nantrobot_bringup --verbose
 ```
 
+Set `TEST_BAG_DIR` to record the robot test to an MCAP bag. For example, `TEST_BAG_DIR=/nantrobot_ws/.local/bags colcon test --packages-select nantrobot_bringup`.
+
 ## Package layout
 
 | Files | Responsibility |
 | --- | --- |
 | [`launch/robot.launch.xml`](launch/robot.launch.xml) | Hardware, description, navigation and control. |
 | [`launch/teleop.launch.xml`](launch/teleop.launch.xml) | Gamepad bring-up, publishing `/control/cmd_vel/teleop`. |
-| [`systemd/nantrobot.service`](systemd/nantrobot.service) | Starts `robot.launch.xml` at boot. |
+| [`systemd/nantrobot.service`](systemd/nantrobot.service)<br>[`scripts/prune_bags.sh`](scripts/prune_bags.sh) | Starts `robot.launch.xml` at boot, and prunes old bags before it starts. |
 | [`test/`](test/) | Launch file checks and the whole-robot test. |
 | [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 

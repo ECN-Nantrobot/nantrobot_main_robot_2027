@@ -26,6 +26,8 @@
   <exec_depend>twist_stamper</exec_depend>
 
   <test_depend>ament_cmake_pytest</test_depend>
+  <test_depend>ros2bag</test_depend>
+  <test_depend>rosbag2_storage_mcap</test_depend>
   <test_depend>domain_coordinator</test_depend>
   <test_depend>ament_index_python</test_depend>
   <test_depend>python3-yaml</test_depend>

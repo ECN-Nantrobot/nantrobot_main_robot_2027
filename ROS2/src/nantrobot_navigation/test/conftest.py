@@ -1,7 +1,8 @@
 """Runs the navigation launch against a simulated base that obeys /control/cmd_vel/nav."""
-from contextlib import ExitStack
+from contextlib import contextmanager, ExitStack
 import math
 import os
+from pathlib import Path as FilePath
 import signal
 import subprocess
 import time
@@ -17,7 +18,11 @@ import pytest
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, QoSProfile
+from std_msgs.msg import String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
+
+# Recorded when TEST_BAG_DIR is set.
+TOPICS = r'^/control/(cmd_vel/nav|local_costmap/.*)$|^/(tf|tf_static|odometry/filtered|objects/map|test/name)$'
 
 # One occupied cell of the object map, 0.5 m ahead and 1 m to the left of the start.
 OBSTACLE = (0.525, 1.025)
@@ -26,6 +31,30 @@ TRANSIENT_LOCAL = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCA
 
 def quaternion(yaw):
     return math.sin(yaw / 2), math.cos(yaw / 2)
+
+
+@contextmanager
+def recording(name, topics):
+    """Record a bag of the matching topics to $TEST_BAG_DIR while the block runs. Off when unset."""
+    root = os.environ.get('TEST_BAG_DIR')
+    if not root:
+        yield
+        return
+    FilePath(root).mkdir(parents=True, exist_ok=True)
+    output = FilePath(root) / time.strftime(f'{name}_%Y%m%d-%H%M%S')
+    recorder = subprocess.Popen(
+        ['ros2', 'bag', 'record', '--storage', 'mcap', '--regex', topics, '--output', str(output)],
+        start_new_session=True)
+    try:
+        yield
+    finally:
+        # SIGINT lets the recorder close the bag and write its metadata.
+        os.killpg(recorder.pid, signal.SIGINT)
+        try:
+            recorder.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(recorder.pid, signal.SIGKILL)
+            recorder.wait()
 
 
 class Harness:
@@ -39,6 +68,7 @@ class Harness:
         node.create_subscription(TwistStamped, '/control/cmd_vel/nav', self._command, 10)
         node.create_subscription(Costmap, '/control/local_costmap/costmap_raw', self._costmap, 1)
         self.client = ActionClient(node, FollowPath, '/control/follow_path')
+        self.marker = node.create_publisher(String, '/test/name', 10)
         self.place()
 
     def _command(self, msg):
@@ -121,13 +151,14 @@ class Harness:
         return self.costmap.data[row * meta.size_x + column]
 
 
-@pytest.fixture(scope='module')
+@pytest.fixture(scope='session')
 def nav():
     with ExitStack() as cleanup:
         environment = dict(
             os.environ, ROS_DOMAIN_ID=str(cleanup.enter_context(domain_id())),
             ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST')
         os.environ.update(environment)
+        cleanup.enter_context(recording('nantrobot_navigation', TOPICS))
         process = subprocess.Popen(
             ['ros2', 'launch', 'nantrobot_navigation', 'navigation.launch.xml'],
             start_new_session=True, env=environment)
@@ -175,3 +206,9 @@ def nav():
         harness.run_until(lambda: 'controller_server' in active and harness.costmap is not None, 40)
         harness.run_until(lambda: harness.cost(*OBSTACLE) == 254, 10)
         yield harness
+
+
+@pytest.fixture(autouse=True)
+def mark_test(request, nav):
+    """Publish each test's name, so a recorded bag shows where every test starts."""
+    nav.marker.publish(String(data=request.node.name))

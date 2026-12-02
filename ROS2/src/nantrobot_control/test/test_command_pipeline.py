@@ -1,8 +1,13 @@
+from pathlib import Path
+
 from action_msgs.msg import GoalStatus
+from ament_index_python.packages import get_package_share_directory
+import pytest
+import yaml
 
 
 def test_robot_starts_locked(control):
-    # The launch engages the lock with a one-off publish, which lands shortly after startup.
+    # The launch publishes the lock once, after twist_mux is up.
     control.run_until(lambda: control.locked is True, 20)
     control.reset()
     control.hold('nav', 0.2)
@@ -30,12 +35,35 @@ def test_teleop_overrides_path_following_and_path_following_resumes(control):
     control.run_until(lambda: control.speed > 0.05)
 
 
-def test_smoother_limits_speed(control):
+def smoother_limits():
+    """Linear max velocity, accel and decel from the installed config, so tuning it needs no test edit."""
+    share = Path(get_package_share_directory('nantrobot_control'))
+    config = yaml.safe_load((share / 'config/velocity_smoother.yaml').read_text())
+    params = config['/control/velocity_smoother']['ros__parameters']
+    return params['max_velocity'][0], params['max_accel'][0], params['max_decel'][0]
+
+
+def ramp_rate(samples, start, end):
+    """Average rate of change between the first samples that pass start and end."""
+    rising = end > start
+    first = next(s for s in samples if (s[1] >= start if rising else s[1] <= start))
+    last = next(s for s in samples if (s[1] >= end if rising else s[1] <= end))
+    return (last[1] - first[1]) / (last[0] - first[0])
+
+
+def test_smoother_holds_the_configured_limits(control):
+    top, accel, decel = smoother_limits()
     control.reset()
     control.lock(False)
-    control.hold('nav', 5.0)
-    control.run_for(3)
-    assert 0.05 < max(speed for _, speed in control.output) <= 0.31
+    control.hold('nav', 2 * top)
+    control.run_for(top / accel + 1.0)
+    assert max(speed for _, speed in control.output) == pytest.approx(top, abs=0.01)
+    # Measured between 10 % and 90 % of the top speed, which averages out the 25 Hz steps.
+    assert ramp_rate(control.output, 0.1 * top, 0.9 * top) == pytest.approx(accel, rel=0.15)
+    stopping = len(control.output)
+    control.hold('nav', 0.0)
+    control.run_for(top / -decel + 1.0)
+    assert ramp_rate(control.output[stopping:], 0.9 * top, 0.1 * top) == pytest.approx(decel, rel=0.15)
 
 
 def test_drive_on_heading_travels_the_requested_distance(control):

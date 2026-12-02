@@ -20,6 +20,16 @@ ros2 launch nantrobot_description description.launch.xml
 
 Pass `robot_config:=...` to use other dimensions.
 
+## Recording a run
+
+Recording is off by default. Enable it at launch:
+
+```sh
+ros2 launch nantrobot_description description.launch.xml record:=true
+```
+
+It records `/strategy/carrying_box` and the footprint it publishes on `/control/local_costmap/footprint`. Bags are MCAP files in `~/bags`, named `nantrobot_description_<date-time>`, and split every 200 MB. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics. Open them in [Foxglove](https://foxglove.dev/download).
+
 ## Tests
 
 The tests check the footprint rectangle, the carrying extension, and rejection of invalid dimensions.
