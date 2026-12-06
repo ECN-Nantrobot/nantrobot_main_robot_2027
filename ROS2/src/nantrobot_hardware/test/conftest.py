@@ -1,4 +1,3 @@
-"""Runs the MCU bridge against a pty that stands in for the MCU."""
 from contextlib import ExitStack
 import os
 from pathlib import Path
@@ -16,7 +15,7 @@ from geometry_msgs.msg import TwistStamped
 import pytest
 import rclpy
 import yaml
-from simulated_wire import consume_frames, drive_feedback, encode_feedback
+from simulated_wire import consume_frames, drive_feedback, imu_feedback, sync_reply
 
 
 @pytest.fixture
@@ -26,8 +25,11 @@ def settings():
     return yaml.safe_load((share / 'config/hardware.yaml').read_text())['mcu_bridge']['ros__parameters']
 
 
-def drive_frames(master, timeout=6):
-    """Yield (sequence, speed, yaw, flags) from each drive command the bridge sends."""
+def drive_frames(master, answer_sync, timeout=6):
+    """Yield (sequence, speed, yaw, flags) from each drive command the bridge sends.
+
+    Time sync requests are answered on the way, so the bridge stays synced.
+    """
     pending = bytearray()
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -35,6 +37,8 @@ def drive_frames(master, timeout=6):
             continue
         pending.extend(os.read(master, 4096))
         for frame in consume_frames(pending):
+            if frame[1] == 3 and answer_sync():
+                os.write(master, sync_reply(frame))
             if frame[1] == 1:
                 deadline = time.monotonic() + timeout
                 yield struct.unpack('<IffB', frame[3:-2])
@@ -52,13 +56,14 @@ class Bridge:
         self.pending = bytearray()
         self.seen = []
         self.errors = []
+        self.answer_sync = True
         self.node = rclpy.create_node(self.name + '_observer')
         cleanup.callback(self.node.destroy_node)
         self.command = TwistStamped()
         self.command_pub = self.node.create_publisher(TwistStamped, self.topic('cmd_vel'), 1)
         self.node.create_subscription(DiagnosticArray, '/diagnostics', self._diagnostics, 10)
         self.master = self.open_mcu()
-        self.frames = drive_frames(self.master)
+        self.frames = drive_frames(self.master, lambda: self.answer_sync)
 
     def topic(self, name):
         return self.ns + '/' + name
@@ -78,22 +83,22 @@ class Bridge:
         return master
 
     def replace_mcu(self):
-        """Unplug the MCU and plug in a new one on the same device path."""
         self.device.unlink()
         self.port.close()
         self.master = self.open_mcu()
-        self.frames = drive_frames(self.master)
+        self.frames = drive_frames(self.master, lambda: self.answer_sync)
 
     def start(self, **params):
-        """Start the bridge on private topics. Parameters override the defaults."""
         params = {
-            'serial_by_id': str(self.device),
+            'serial_port': str(self.device),
             'cmd_vel_topic': self.topic('cmd_vel'),
-            'gripper_command_topic': self.topic('gripper'),
-            'suction_command_topic': self.topic('suction'),
-            'suction_state_topic': self.topic('suction_state'),
+            'rotate_gripper_action': self.topic('gripper/rotate'),
+            'set_suction_service': self.topic('gripper/set_suction'),
+            'suction_namespace': self.topic('gripper'),
             'joint_states_topic': self.topic('joint_states'),
             'imu_topic': self.topic('imu'),
+            'fault_namespace': self.topic('fault'),
+            'game_lock_topic': self.topic('lock'),
             **params,
         }
         arguments = [item for key, value in params.items() for item in ('-p', f'{key}:={value}')]
@@ -106,10 +111,13 @@ class Bridge:
         self.command.header.stamp = self.node.get_clock().now().to_msg()
         self.command_pub.publish(self.command)
 
+    def healthy(self, sequence=0, flags=0):
+        os.write(self.master, drive_feedback(sequence, flags))
+        os.write(self.master, imu_feedback())
+
     def enable(self):
-        """Feed healthy feedback and fresh commands until the bridge permits drive."""
         for sequence, speed, yaw, flags in self.frames:
-            os.write(self.master, drive_feedback(sequence, flags))
+            self.healthy(sequence, flags)
             if flags == 1:
                 assert (speed, yaw) == (0.25, -0.5)
                 return
@@ -135,11 +143,8 @@ class Bridge:
                 self.pending.extend(os.read(self.master, 4096))
                 for frame in consume_frames(self.pending):
                     self.seen.append(frame)
-                    if frame[1] == 3:
-                        request_id = struct.unpack('<I', frame[3:-2])[0]
-                        now_us = time.monotonic_ns() // 1000
-                        os.write(self.master, encode_feedback(
-                            4, struct.pack('<IIQ', request_id, 1, now_us)))
+                    if frame[1] == 3 and self.answer_sync:
+                        os.write(self.master, sync_reply(frame))
             if self.seen and time.monotonic() >= next_feed:
                 feed()
                 next_feed = time.monotonic() + period

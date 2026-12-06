@@ -18,13 +18,13 @@ void McuBridgeNode::receive_command(
     return std::isfinite(v) && std::abs(v) <= std::numeric_limits<float>::max();
   };
   if (!this->is_command_fresh(rclcpp::Time(stamp),
-                              this->settings.command_timeout) ||
+                              this->settings.cmd_vel_timeout) ||
       !representable(command.twist.linear.x) ||
       !representable(command.twist.angular.z))
     return;
   if (this->latest_command &&
       std::chrono::steady_clock::now() - this->command_received_at <=
-          this->settings.command_timeout &&
+          this->settings.cmd_vel_timeout &&
       rclcpp::Time(stamp) < rclcpp::Time(this->latest_command->header.stamp))
     return;
   this->latest_command = command;
@@ -34,20 +34,24 @@ void McuBridgeNode::receive_command(
 void McuBridgeNode::send_drive_command() {
   if (!this->connected_since)
     return;
-  DriveCommand drive{this->command_sequence++, 0, 0, 0};
-  if (!feedback_timeout_reported &&
-      std::chrono::steady_clock::now() - feedback_received_at >=
-          settings.feedback_timeout) {
-    feedback_timeout_reported = true;
+  DriveCommand drive{this->drive_sequence++, 0, 0, 0};
+  if (!drive_feedback_timeout_reported &&
+      std::chrono::steady_clock::now() - drive_feedback_received_at >=
+          settings.drive_feedback_timeout) {
+    drive_feedback_timeout_reported = true;
+    publish_diagnostics();
+  }
+  if (imu_feedback_received_at && !imu_feedback_timeout_reported && !imu_feedback_fresh()) {
+    imu_feedback_timeout_reported = true;
     publish_diagnostics();
   }
   if (!drive_available())
     latest_command.reset();
   if (this->latest_command) {
     if (this->is_command_fresh(rclcpp::Time(this->latest_command->header.stamp),
-                               this->settings.command_timeout) &&
+                               this->settings.cmd_vel_timeout) &&
         std::chrono::steady_clock::now() - this->command_received_at <=
-            this->settings.command_timeout) {
+            this->settings.cmd_vel_timeout) {
       drive.speed_mps =
           static_cast<float>(this->latest_command->twist.linear.x);
       drive.yaw_rate_radps =
@@ -63,10 +67,9 @@ void McuBridgeNode::send_drive_command() {
 void McuBridgeNode::publish_drive_feedback(const DriveFeedback &feedback) {
   const bool was_available = drive_available();
   const bool new_boot =
-      last_feedback && last_feedback->boot_id != feedback.boot_id;
+      last_drive_feedback && last_drive_feedback->boot_id != feedback.boot_id;
   if (new_boot) {
-    latest_gripper_target.reset();
-    suction_on.reset();
+    reset_gripper("MCU rebooted");
     last_gripper_feedback.reset();
     clock_sync.reset();
     request_time_sync();
@@ -74,24 +77,24 @@ void McuBridgeNode::publish_drive_feedback(const DriveFeedback &feedback) {
       return;
   }
   constexpr auto errors = drive_status::command_timeout;
-  if (last_feedback && !new_boot &&
-      feedback.sample_time_us <= last_feedback->sample_time_us) {
+  if (last_drive_feedback && !new_boot &&
+      feedback.sample_time_us <= last_drive_feedback->sample_time_us) {
     // A repeated measurement can report a timeout, but cannot clear one or
     // extend the measurement deadline.
-    const auto previous_status = last_feedback->status;
-    last_feedback->status |= feedback.status & errors;
-    if (previous_status != last_feedback->status) {
+    const auto previous_status = last_drive_feedback->status;
+    last_drive_feedback->status |= feedback.status & errors;
+    if (previous_status != last_drive_feedback->status) {
       latest_command.reset();
       publish_diagnostics();
     }
     return;
   }
   const bool health_changed =
-      !feedback_fresh() || new_boot ||
-      ((last_feedback->status ^ feedback.status) & errors);
-  feedback_timeout_reported = false;
-  last_feedback = feedback;
-  feedback_received_at = std::chrono::steady_clock::now();
+      !drive_feedback_fresh() || new_boot ||
+      ((last_drive_feedback->status ^ feedback.status) & errors);
+  drive_feedback_timeout_reported = false;
+  last_drive_feedback = feedback;
+  drive_feedback_received_at = std::chrono::steady_clock::now();
   if (!was_available || new_boot || !drive_available()) {
     latest_command.reset();
     commands_since = now();

@@ -12,11 +12,12 @@ namespace nantrobot_hardware::mcu {
 
 class ClockSync {
 public:
-  explicit ClockSync(std::chrono::milliseconds timeout);
+  ClockSync(std::chrono::milliseconds reply_timeout, unsigned max_retries);
 
   TimeSyncRequest start_request(const rclcpp::Time &sent);
   std::optional<TimeSyncRequest> retry_if_due(const rclcpp::Time &now);
   bool awaiting_reply() const { return pending_time_sync.has_value(); }
+  bool synced() const { return clock_mapping_.has_value(); }
   void reset();
   void accept_reply(const TimeSyncReply &reply, const rclcpp::Time &received,
                     const rclcpp::Logger &logger);
@@ -39,10 +40,10 @@ private:
     std::uint32_t boot_id;
     std::uint64_t sync_time_us;
     rclcpp::Time sync_time;
-    std::chrono::steady_clock::time_point accepted_at;
   };
 
-  std::chrono::milliseconds sync_timeout;
+  std::chrono::milliseconds reply_timeout;
+  unsigned max_retries;
   std::uint32_t next_request_id_ = 0;
   std::optional<PendingTimeSync> pending_time_sync;
   std::optional<ClockMapping> clock_mapping_;

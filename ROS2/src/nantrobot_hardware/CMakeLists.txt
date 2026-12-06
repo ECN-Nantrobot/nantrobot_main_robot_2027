@@ -6,11 +6,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(nantrobot_interfaces REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(trajectory_msgs REQUIRED)
 find_package(serial_driver REQUIRED)
 
 include_directories(include)
@@ -30,7 +31,7 @@ add_executable(mcu_bridge_node
   src/payloads/gripper.cpp
   src/payloads/imu.cpp)
 target_link_libraries(mcu_bridge_node mcu_protocol)
-ament_target_dependencies(mcu_bridge_node rclcpp diagnostic_msgs geometry_msgs sensor_msgs serial_driver std_msgs trajectory_msgs)
+ament_target_dependencies(mcu_bridge_node rclcpp rclcpp_action nantrobot_interfaces diagnostic_msgs geometry_msgs sensor_msgs serial_driver std_msgs)
 
 install(TARGETS mcu_bridge_node DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch config DESTINATION share/${PROJECT_NAME})

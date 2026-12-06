@@ -1,5 +1,7 @@
+import struct
+
 from _mcu import Decoder, Encoder
-from simulated_wire import drive_feedback, gripper_feedback, imu_feedback
+from simulated_wire import drive_feedback, encode_feedback, gripper_feedback, imu_feedback
 
 
 def test_outgoing_frames_match_wire_format():
@@ -10,22 +12,22 @@ def test_outgoing_frames_match_wire_format():
     assert bytes(encoder.sync(0x89abcdef)) == bytes.fromhex('0a 01 03 04 ef cd ab 89 ce fb 00')
 
 
-def test_gripper_command_wire_format_and_reserved_flags():
+def test_gripper_command_wire_format_and_reserved_bits():
     encoder = Encoder(1)
-    expected = bytes.fromhex('08 01 06 0d 78 56 34 12 01 01 02 3e 01 01 05 bf 03 f1 87 00')
-    assert bytes(encoder.gripper(0x12345678, 0.125, -0.5, 0x03)) == expected
-    assert encoder.gripper(1, 0, 0, 0xff) == encoder.gripper(1, 0, 0, 0x07)
+    # Cups 0 and 2 on, rotation enabled.
+    payload = struct.pack('<IfBB', 0x12345678, -0.5, 0b101, 1)
+    assert bytes(encoder.gripper(0x12345678, -0.5, 0b101, 1)) == encode_feedback(6, payload)
+    assert encoder.gripper(1, 0, 0xff, 0xff) == encoder.gripper(1, 0, 0x07, 0x01)
 
 
 def test_gripper_feedback_decoding_and_corrupt_frame_recovery():
     decoder = Decoder(1)
-    frame = gripper_feedback(12, 0b00101111, boot_id=9,
-                             sample_time_us=123456, height_m=0.125,
-                             rotation_rad=-0.5)
+    frame = gripper_feedback(12, 0b111, boot_id=9, sample_time_us=123456, rotation_rad=-0.5,
+                             suction=0b110)
     corrupt = frame[:-2] + bytes([frame[-2] ^ 1, 0])
     assert decoder.consume_gripper(corrupt + frame[:-1]) == []
     assert decoder.consume_gripper(frame[-1:]) == [
-        (9, 123456, 0.125, -0.5, 12, 0b00101111)]
+        (9, 123456, -0.5, 0b110, 12, 0b111)]
 
 
 def test_drive_feedback_decoding():

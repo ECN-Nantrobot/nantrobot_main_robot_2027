@@ -12,8 +12,9 @@ PYBIND11_MODULE(_mcu, module) {
     .def("drive", [](FrameEncoder &encoder, uint32_t seq, float speed, float yaw, uint8_t flags) {
       return encoder.encode(DriveCommand{seq, speed, yaw, flags});
     })
-    .def("gripper", [](FrameEncoder &encoder, uint32_t seq, float height, float rotation, uint8_t flags) {
-      return encoder.encode(GripperCommand{seq, height, rotation, flags});
+    .def("gripper", [](FrameEncoder &encoder, uint32_t seq, float rotation, uint8_t suction,
+                       uint8_t flags) {
+      return encoder.encode(GripperCommand{seq, rotation, suction, flags});
     })
     .def("sync", [](FrameEncoder &encoder, uint32_t id) {
       return encoder.encode(TimeSyncRequest{id});
@@ -27,7 +28,7 @@ PYBIND11_MODULE(_mcu, module) {
              reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size())) {
         if (const auto *feedback = std::get_if<GripperFeedback>(&message))
           result.append(py::make_tuple(feedback->boot_id, feedback->sample_time_us,
-                                       feedback->height_m, feedback->rotation_rad,
+                                       feedback->rotation_rad, feedback->suction,
                                        feedback->last_applied_sequence, feedback->status));
       }
       return result;
@@ -72,7 +73,10 @@ PYBIND11_MODULE(_mcu, module) {
     });
 
   py::class_<ClockSync>(module, "ClockSync")
-    .def(py::init([](int64_t timeout_ms) { return ClockSync(std::chrono::milliseconds(timeout_ms)); }))
+    .def(py::init([](int64_t reply_timeout_ms, unsigned retries) {
+           return ClockSync(std::chrono::milliseconds(reply_timeout_ms), retries);
+         }),
+         py::arg("reply_timeout_ms") = 100, py::arg("retries") = 3)
     .def("start", [](ClockSync &clock, int64_t sent) { return clock.start_request(rclcpp::Time(sent)).id; })
     .def("retry", [](ClockSync &clock, int64_t now) -> std::optional<uint32_t> {
       const auto request = clock.retry_if_due(rclcpp::Time(now));

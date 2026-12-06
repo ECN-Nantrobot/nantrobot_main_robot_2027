@@ -47,7 +47,7 @@ Frame cobs_encode(const Frame &raw) {
       encoded[code_index] =
           static_cast<std::uint8_t>(encoded.size() - code_index);
       code_index = encoded.size();
-      encoded.push_back(0);  // Start the next block.
+      encoded.push_back(0);
     } else {
       encoded.push_back(byte);
     }

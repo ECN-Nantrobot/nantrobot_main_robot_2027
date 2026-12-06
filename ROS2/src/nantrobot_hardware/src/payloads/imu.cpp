@@ -18,6 +18,12 @@ void McuBridgeNode::publish_imu_feedback(const ImuFeedback &feedback) {
   msg.linear_acceleration.y = feedback.linear_acceleration_y_mps2;
   msg.linear_acceleration.z = feedback.linear_acceleration_z_mps2;
   this->imu_publisher->publish(msg);
+
+  const bool was_fresh = imu_feedback_fresh();
+  imu_feedback_received_at = std::chrono::steady_clock::now();
+  imu_feedback_timeout_reported = false;
+  if (!was_fresh)
+    publish_diagnostics();
 }
 
 } // namespace nantrobot_hardware::mcu

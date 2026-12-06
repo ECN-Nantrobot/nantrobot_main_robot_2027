@@ -42,12 +42,9 @@ void FrameEncoder::encode_payload(const TimeSyncRequest &request) {
 void FrameEncoder::encode_payload(const GripperCommand &command) {
   this->append(GRIPPER_COMMAND);
   this->append(command.sequence);
-  this->append(command.height_m);
   this->append(command.rotation_rad);
-  this->append(static_cast<std::uint8_t>(
-      command.flags & (gripper_command_flags::permit_motion |
-                       gripper_command_flags::suction_on |
-                       gripper_command_flags::update_suction)));
+  this->append(static_cast<std::uint8_t>(command.suction & suction::defined));
+  this->append(static_cast<std::uint8_t>(command.flags & gripper_command_flags::defined));
 }
 
 float FrameDecoder::read_float(const std::uint8_t *bytes) {
@@ -88,9 +85,9 @@ FirmwareMessage FrameDecoder::decode_payload(std::uint8_t type,
     return GripperFeedback{read_uint<std::uint32_t>(payload),
                            read_uint<std::uint64_t>(payload + 4),
                            read_float(payload + 12),
-                           read_float(payload + 16),
-                           read_uint<std::uint32_t>(payload + 20),
-                           payload[24]};
+                           payload[16],
+                           read_uint<std::uint32_t>(payload + 17),
+                           payload[21]};
   }
   throw std::logic_error("Unexpected MCU payload type");
 }

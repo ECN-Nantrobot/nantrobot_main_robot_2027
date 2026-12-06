@@ -1,4 +1,3 @@
-"""Serial wire helpers for simulated MCU tests."""
 import binascii
 import struct
 import time
@@ -24,13 +23,19 @@ def imu_feedback(*, boot_id=1, sample_time_us=None, angular=(0, 0, 0), linear=(0
     return encode_feedback(5, struct.pack('<IQ6f', boot_id, sample_time_us, *angular, *linear))
 
 
-def gripper_feedback(sequence=0, status=0, *, boot_id=1,
-                     sample_time_us=None, height_m=0.0, rotation_rad=0.0):
+def gripper_feedback(sequence=0, status=0, *, boot_id=1, sample_time_us=None, rotation_rad=0.0,
+                     suction=0):
+    """suction has bit N set when cup N is switched on."""
     if sample_time_us is None:
         sample_time_us = time.monotonic_ns() // 1000
-    payload = struct.pack('<IQffIB', boot_id, sample_time_us,
-                          height_m, rotation_rad, sequence, status)
+    payload = struct.pack('<IQfBIB', boot_id, sample_time_us, rotation_rad, suction, sequence,
+                          status)
     return encode_feedback(7, payload)
+
+
+def sync_reply(frame):
+    request_id = struct.unpack('<I', frame[3:-2])[0]
+    return encode_feedback(4, struct.pack('<IIQ', request_id, 1, time.monotonic_ns() // 1000))
 
 
 def consume_frames(pending):

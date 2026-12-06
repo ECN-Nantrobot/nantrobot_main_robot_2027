@@ -1,0 +1,19 @@
+# Rotate the gripper to an absolute angle and wait until it gets there.
+# A new goal preempts the active one.
+
+float64 rotation_rad                  # Absolute target in rad.
+float64 tolerance_rad                 # Success band around the target. 0 uses the bridge default.
+builtin_interfaces/Duration timeout   # Time allowed to reach the target. 0 uses the bridge default.
+---
+uint8 SUCCEEDED=0
+uint8 FAULT=1       # Gripper fault, stale gripper feedback, or the MCU disconnected or rebooted.
+uint8 TIMED_OUT=2   # The target was not reached within the timeout.
+uint8 PREEMPTED=3   # A newer goal replaced this one.
+uint8 CANCELED=4
+uint8 LOCKED=5      # The game lock was engaged.
+uint8 code
+string message
+float64 rotation_rad  # Last measured rotation in rad, NaN when unknown.
+---
+float64 rotation_rad  # Measured rotation in rad.
+float64 error_rad     # Target minus measured rotation in rad.

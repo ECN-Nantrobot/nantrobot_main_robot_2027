@@ -28,8 +28,8 @@ constexpr std::uint8_t payload_size(FrameType type) {
   case TIME_SYNC_REQUEST: return 4;
   case TIME_SYNC_REPLY: return 16;
   case IMU_FEEDBACK: return 36;
-  case GRIPPER_COMMAND: return 13;
-  case GRIPPER_FEEDBACK: return 25;
+  case GRIPPER_COMMAND: return 10;
+  case GRIPPER_FEEDBACK: return 22;
   }
   return 0;
 }
@@ -41,18 +41,19 @@ namespace drive_status {
 constexpr std::uint8_t enabled = 1u << 0;
 constexpr std::uint8_t command_timeout = 1u << 1;
 }
+constexpr std::size_t suction_cups = 3;
+namespace suction {
+constexpr std::uint8_t cup(std::size_t index) { return 1u << index; }
+constexpr std::uint8_t defined = 0x07;
+}
 namespace gripper_command_flags {
-constexpr std::uint8_t permit_motion = 1u << 0;
-constexpr std::uint8_t suction_on = 1u << 1;
-constexpr std::uint8_t update_suction = 1u << 2;
+constexpr std::uint8_t enable = 1u << 0;
+constexpr std::uint8_t defined = 0x01;
 }
 namespace gripper_status {
-constexpr std::uint8_t motion_enabled = 1u << 0;
-constexpr std::uint8_t lift_homed = 1u << 1;
-constexpr std::uint8_t rotation_homed = 1u << 2;
-constexpr std::uint8_t suction_on = 1u << 3;
-constexpr std::uint8_t command_timeout = 1u << 4;
-constexpr std::uint8_t fault = 1u << 5;
+constexpr std::uint8_t enabled = 1u << 0;
+constexpr std::uint8_t command_timeout = 1u << 1;
+constexpr std::uint8_t fault = 1u << 2;
 }
 
 struct DriveCommand {
@@ -66,8 +67,8 @@ struct TimeSyncRequest {
 };
 struct GripperCommand {
   std::uint32_t sequence;
-  float height_m;
   float rotation_rad;
+  std::uint8_t suction;
   std::uint8_t flags;
 };
 struct DriveFeedback {
@@ -98,8 +99,8 @@ struct ImuFeedback {
 struct GripperFeedback {
   std::uint32_t boot_id;
   std::uint64_t sample_time_us;
-  float height_m;
   float rotation_rad;
+  std::uint8_t suction;
   std::uint32_t last_applied_sequence;
   std::uint8_t status;
 };

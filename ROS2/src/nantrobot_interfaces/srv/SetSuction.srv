@@ -1,0 +1,9 @@
+# Switch one suction cup on or off. The reply comes once the MCU reports the
+# requested state, or after a timeout. The cups have no vacuum sensor, so
+# success means the cup was switched, not that it holds a part.
+
+uint8 cup  # 0, 1 or 2
+bool on
+---
+bool success
+string message

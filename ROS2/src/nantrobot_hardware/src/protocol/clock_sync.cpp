@@ -7,15 +7,10 @@
 
 namespace nantrobot_hardware::mcu {
 
-namespace {
-constexpr auto reply_timeout = std::chrono::milliseconds(100);
-constexpr unsigned max_retries = 5;
-}
-
-ClockSync::ClockSync(std::chrono::milliseconds timeout)
-    : sync_timeout(timeout) {
-  if (timeout.count() <= 0)
-    throw std::invalid_argument("sync_timeout_ms must be positive");
+ClockSync::ClockSync(std::chrono::milliseconds reply_timeout, unsigned max_retries)
+    : reply_timeout(reply_timeout), max_retries(max_retries) {
+  if (reply_timeout.count() <= 0)
+    throw std::invalid_argument("sync_feedback_timeout_ms must be positive");
 }
 
 TimeSyncRequest ClockSync::start_request(const rclcpp::Time &sent) {
@@ -30,6 +25,7 @@ std::optional<TimeSyncRequest> ClockSync::retry_if_due(const rclcpp::Time &now) 
   const auto retries = pending_time_sync->retries;
   if (retries == max_retries) {
     pending_time_sync.reset();
+    clock_mapping_.reset();
     return std::nullopt;
   }
   auto request = start_request(now);
@@ -66,8 +62,7 @@ void ClockSync::accept_reply(const TimeSyncReply &reply,
   }
   const auto midpoint =
       sent + rclcpp::Duration::from_nanoseconds(round_trip.nanoseconds() / 2);
-  clock_mapping_ = ClockMapping{reply.boot_id, reply.time_us, midpoint,
-                                std::chrono::steady_clock::now()};
+  clock_mapping_ = ClockMapping{reply.boot_id, reply.time_us, midpoint};
   pending_time_sync.reset();
   RCLCPP_DEBUG(logger, "Time-sync reply %u (boot %u)", reply.id, reply.boot_id);
 }
@@ -80,9 +75,7 @@ ClockSync::Conversion ClockSync::to_ros_time(std::uint32_t boot_id,
   const auto &mapping = *clock_mapping_;
   const auto ros_age =
       (now - mapping.sync_time).to_chrono<std::chrono::nanoseconds>();
-  if (boot_id != mapping.boot_id || ros_age.count() < 0 ||
-      ros_age > sync_timeout ||
-      std::chrono::steady_clock::now() - mapping.accepted_at > sync_timeout) {
+  if (boot_id != mapping.boot_id || ros_age.count() < 0) {
     clock_mapping_.reset();
     return {std::nullopt, true};
   }
