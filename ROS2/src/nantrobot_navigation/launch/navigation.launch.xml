@@ -31,7 +31,6 @@
     <param name="node_names" value="['controller_server']" />
   </node>
 
-  <!-- Records the topics this package reads or writes. See "Recording a run" in the README. -->
   <arg name="record" default="false" />
   <arg name="bag_dir" default="$(env HOME)/bags" />
   <arg name="bag_topics"

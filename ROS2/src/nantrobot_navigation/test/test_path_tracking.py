@@ -8,7 +8,8 @@ def test_follows_a_straight_path_to_its_goal(nav):
     result = nav.follow((0.0, 0.0), (1.0, 0.0))
     nav.run_until(result.done)
     assert result.result().status == GoalStatus.STATUS_SUCCEEDED
-    assert abs(nav.x - 1.0) <= 0.26
+    assert abs(nav.x - 1.0) <= 0.04
+    assert abs(nav.y) <= 0.04
 
 
 def test_turns_in_place_before_following_a_misaligned_path(nav):

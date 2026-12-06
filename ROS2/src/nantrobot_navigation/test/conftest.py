@@ -1,4 +1,3 @@
-"""Runs the navigation launch against a simulated base that obeys /control/cmd_vel/nav."""
 from contextlib import contextmanager, ExitStack
 import math
 import os
@@ -21,7 +20,6 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_msgs.msg import String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
-# Recorded when TEST_BAG_DIR is set.
 TOPICS = r'^/control/(cmd_vel/nav|local_costmap/.*)$|^/(tf|tf_static|odometry/filtered|objects/map|test/name)$'
 
 # One occupied cell of the object map, 0.5 m ahead and 1 m to the left of the start.
