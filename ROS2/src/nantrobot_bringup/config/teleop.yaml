@@ -1,3 +1,7 @@
+# Buttons follow game_controller_node's SDL layout:
+#   A 0, B 1, X 2, Y 3, Back 4, Guide 5, Start 6, left stick 7, right stick 8,
+#   LB 9, RB 10, D-pad up 11, down 12, left 13, right 14.
+# Axes: left stick x 0, y 1, right stick x 2, y 3, LT 4, RT 5.
 /teleop/gamepad:
   ros__parameters:
     device_id: 0
@@ -8,7 +12,7 @@
 /teleop/teleop_twist_joy:
   ros__parameters:
     require_enable_button: true
-    enable_button: 9  # RB
+    enable_button: 10  # RB
     enable_turbo_button: -1
     axis_linear:
       x: 1
@@ -27,13 +31,83 @@
       type: topic
       interface_type: std_msgs/msg/Bool
       topic_name: /control/lock/game_on
-      deadman_buttons: [6]            # Back
+      deadman_buttons: [4]            # Back
       message_value:
         data: {value: true}
     unlock:
       type: topic
       interface_type: std_msgs/msg/Bool
       topic_name: /control/lock/game_on
-      deadman_buttons: [7]            # Start
+      deadman_buttons: [6]            # Start
       message_value:
         data: {value: false}
+
+    suction_0_on:
+      type: service
+      interface_type: nantrobot_interfaces/srv/SetSuction
+      service_name: /control/gripper/set_suction
+      service_request:
+        cup: 0
+        on: true
+      buttons: [10, 0]
+    suction_1_on:
+      type: service
+      interface_type: nantrobot_interfaces/srv/SetSuction
+      service_name: /control/gripper/set_suction
+      service_request:
+        cup: 1
+        on: true
+      buttons: [10, 1]
+    suction_2_on:
+      type: service
+      interface_type: nantrobot_interfaces/srv/SetSuction
+      service_name: /control/gripper/set_suction
+      service_request:
+        cup: 2
+        on: true
+      buttons: [10, 2]
+    suction_0_off:
+      type: service
+      interface_type: nantrobot_interfaces/srv/SetSuction
+      service_name: /control/gripper/set_suction
+      service_request:
+        cup: 0
+        on: false
+      buttons: [9, 0]
+    suction_1_off:
+      type: service
+      interface_type: nantrobot_interfaces/srv/SetSuction
+      service_name: /control/gripper/set_suction
+      service_request:
+        cup: 1
+        on: false
+      buttons: [9, 1]
+    suction_2_off:
+      type: service
+      interface_type: nantrobot_interfaces/srv/SetSuction
+      service_name: /control/gripper/set_suction
+      service_request:
+        cup: 2
+        on: false
+      buttons: [9, 2]
+    rotate_home:
+      type: action
+      interface_type: nantrobot_interfaces/action/RotateGripper
+      action_name: /control/gripper/rotate
+      action_goal:
+        rotation_rad: 0.0
+      buttons: [10, 11]
+    rotate_left:
+      type: action
+      interface_type: nantrobot_interfaces/action/RotateGripper
+      action_name: /control/gripper/rotate
+      action_goal:
+        rotation_rad: 1.5708
+      buttons: [10, 13]
+    rotate_right:
+      type: action
+      interface_type: nantrobot_interfaces/action/RotateGripper
+      action_name: /control/gripper/rotate
+      action_goal:
+        rotation_rad: -1.5708
+      buttons: [10, 14]

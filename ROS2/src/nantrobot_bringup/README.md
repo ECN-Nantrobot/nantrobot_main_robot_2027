@@ -34,7 +34,17 @@ Teleop is a standalone launch for driving the robot around with an Xbox controll
 ros2 launch nantrobot_bringup teleop.launch.xml
 ```
 
-Control starts with the [game lock](../nantrobot_control/README.md#game-lock) engaged, which blocks teleop too. Press Start on the controller to release it and Back to lock again. Hold RB to drive.
+Control starts with the [game lock](../nantrobot_control/README.md#game-lock) engaged, which blocks teleop too. The bindings are in [`config/teleop.yaml`](config/teleop.yaml):
+
+| Buttons | Action |
+| --- | --- |
+| Start / Back | Release / engage the game lock. |
+| Hold RB + left stick (forward) and right stick (turn) | Drive. |
+| RB + A, B or X | Switch suction cup 0, 1 or 2 on. |
+| LB + A, B or X | Switch suction cup 0, 1 or 2 off. |
+| RB + D-pad up, left or right | Rotate the gripper to 0, +90° or −90°. |
+
+The gripper bindings fire once per press. The game lock stops the gripper too: release it with Start before using them. Button numbers follow `game_controller_node`'s layout, listed at the top of the file.
 
 ### Start at boot
 

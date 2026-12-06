@@ -1,4 +1,3 @@
-"""Start the robot launch against a simulated MCU and drive a path through the whole stack."""
 from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
@@ -15,7 +14,7 @@ from domain_coordinator import domain_id
 from geometry_msgs.msg import PoseStamped, TransformStamped
 from nav2_msgs.action import FollowPath
 from nav_msgs.msg import Odometry, Path as RobotPath
-from simulated_wire import consume_frames, drive_feedback
+from simulated_wire import consume_frames, drive_feedback, gripper_feedback, imu_feedback, sync_reply
 from std_msgs.msg import Bool
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 import rclpy
@@ -23,8 +22,7 @@ from rclpy.action import ActionClient
 import yaml
 
 
-# Recorded when TEST_BAG_DIR is set.
-TOPICS = r'^/control/.*|^/(tf|tf_static|odometry/filtered|joint_states|imu/data_raw|diagnostics)$'
+TOPICS = r'^/control/.*|^/(tf|tf_static|odometry/filtered|joint_states|imu/data_raw|diagnostics|hardware/fault/.*)$'
 
 @contextmanager
 def recording(name, topics):
@@ -61,7 +59,7 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
         os.set_blocking(master, False)
         hardware_share = Path(get_package_share_directory('nantrobot_hardware'))
         settings = yaml.safe_load((hardware_share / 'config/hardware.yaml').read_text())
-        settings['mcu_bridge']['ros__parameters']['serial_by_id'] = os.ttyname(slave)
+        settings['mcu_bridge']['ros__parameters']['serial_port'] = os.ttyname(slave)
         params = tmp_path / 'hardware.yaml'
         params.write_text(yaml.safe_dump(settings))
         launch = subprocess.Popen(
@@ -117,9 +115,13 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
                 except BlockingIOError:
                     pass
                 for frame in consume_frames(buffer):
+                    if frame[1] == 3:
+                        os.write(master, sync_reply(frame))
                     if frame[1] == 1:
                         sequence, target, _, enabled = struct.unpack('<IffB', frame[3:-2])
                         os.write(master, drive_feedback(sequence, enabled))
+                        os.write(master, imu_feedback())
+                        os.write(master, gripper_feedback())
                         speed = target if enabled else 0.0
                 stamp = node.get_clock().now().to_msg()
                 transform.header.stamp = sample.header.stamp = stamp
