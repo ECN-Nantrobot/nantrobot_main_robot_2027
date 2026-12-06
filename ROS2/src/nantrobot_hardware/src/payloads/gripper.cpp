@@ -18,7 +18,7 @@ McuBridgeNode::receive_gripper_goal(const RotateGripper::Goal &goal) const {
   const auto finite_float = [](double value) {
     return std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max();
   };
-  if (game_locked || gripper_fault() || !finite_float(goal.rotation_rad) ||
+  if (gripper_fault() || !finite_float(goal.rotation_rad) ||
       !std::isfinite(goal.tolerance_rad) || goal.tolerance_rad < 0 ||
       goal.timeout.sec < 0 || goal.timeout.nanosec >= 1000000000)
     return rclcpp_action::GoalResponse::REJECT;
@@ -68,8 +68,6 @@ void McuBridgeNode::receive_suction_request(const std::shared_ptr<rmw_request_id
   };
   if (request.cup >= suction_cups)
     return refuse("cup must be 0, 1 or 2");
-  if (game_locked)
-    return refuse("Game lock engaged");
   if (!connected_since)
     return refuse("MCU disconnected");
   const auto cup = request.cup;
@@ -92,18 +90,6 @@ void McuBridgeNode::answer_suction_request(std::size_t cup, bool success,
   response.success = success;
   response.message = message;
   suction_service->send_response(*header, response);
-}
-
-// Cups keep their state, so engaging the lock does not drop a held part.
-void McuBridgeNode::receive_game_lock(bool locked) {
-  if (locked == game_locked)
-    return;
-  game_locked = locked;
-  if (locked) {
-    finish_gripper_goal(Result::LOCKED, "Game lock engaged");
-    send_gripper_command();
-  }
-  publish_diagnostics();
 }
 
 void McuBridgeNode::reset_gripper(const std::string &reason) {

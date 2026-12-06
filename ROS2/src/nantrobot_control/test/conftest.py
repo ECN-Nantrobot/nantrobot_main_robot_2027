@@ -64,7 +64,7 @@ class Harness:
         self.lock_publisher = node.create_publisher(Bool, '/control/lock/game_on', 1)
         self.fault_publishers = {
             name: node.create_publisher(Bool, '/hardware/fault/' + name, 1)
-            for name in ('drive', 'imu', 'gripper', 'sync')}
+            for name in ('drive', 'imu', 'sync')}
         # Stands in for the hardware bridge: no fault, published every step. None is silence.
         self.faults = dict.fromkeys(self.fault_publishers, False)
         self.marker = node.create_publisher(String, '/test/name', 10)
@@ -75,10 +75,9 @@ class Harness:
             Costmap, '/control/local_costmap/costmap_raw',
             QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.output = []
-        self.locked = None
+        # Stands in for strategy. None is silence, which twist_mux treats as locked.
         self.held_lock = None
         node.create_subscription(TwistStamped, '/control/cmd_vel', self._output, 10)
-        node.create_subscription(Bool, '/control/lock/game_on', self._lock, 10)
         self.points = PointCloud2()
         self.points.header.frame_id = 'base_link'
         self.points.height = 1
@@ -89,9 +88,6 @@ class Harness:
             for name, offset in (('x', 0), ('y', 4), ('z', 8))]
         self.slow_publish = 0.0
         self.reset()
-
-    def _lock(self, msg):
-        self.locked = msg.data
 
 
     def _output(self, msg):
@@ -119,9 +115,10 @@ class Harness:
         self.held.pop(name, None)
 
     def lock(self, locked):
-        """Hold the lock at this value, republishing it every step as strategy does."""
+        """Hold the lock at this value, republishing it every step as strategy does. None stops publishing."""
         self.held_lock = locked
-        self.lock_publisher.publish(Bool(data=locked))
+        if locked is not None:
+            self.lock_publisher.publish(Bool(data=locked))
 
     def obstacle_ahead(self, present):
         # The monitor's polygon needs several readings to trigger.
@@ -250,6 +247,7 @@ def control():
 
 
 @pytest.fixture(autouse=True)
-def mark_test(request, control):
+def mark_test(request):
     """Publish each test's name, so a recorded bag shows where every test starts."""
-    control.marker.publish(String(data=request.node.name))
+    if 'control' in request.fixturenames:
+        request.getfixturevalue('control').marker.publish(String(data=request.node.name))

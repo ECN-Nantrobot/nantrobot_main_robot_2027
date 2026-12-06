@@ -16,35 +16,34 @@ source install/setup.bash
 ros2 launch nantrobot_bringup robot.launch.xml
 ```
 
-The robot starts locked: control blocks path following and behaviors until the [game lock](../nantrobot_control/README.md#game-lock) is released. Release it by hand with:
+The robot starts locked: control blocks path following and behaviors until the [game lock](../nantrobot_control/README.md#game-lock) is released. The release only holds while `false` keeps arriving, so to release it by hand, stream it and press Ctrl-C to lock again:
 
 ```sh
-ros2 topic pub --once /control/lock/game_on std_msgs/msg/Bool '{data: false}'
+ros2 topic pub -r 10 /control/lock/game_on std_msgs/msg/Bool '{data: false}'
 ```
 
 ### Recording a run
 
-`robot.launch.xml` and `teleop.launch.xml` take `record:=true` and write one bag with everything the stack reads and writes: the command chain, the lock, the actions, the costmap, wheel and IMU data, odometry, diagnostics, the transforms and `/teleop/joy`. It's one bag for the whole stack, so the launches it includes don't record on their own. The bag is an MCAP file in `~/bags`, named `nantrobot_bringup_<date-time>`. Pass `bag_dir:=...` or `bag_topics:=...` to change where and what. To record at boot, add `record:=true` to the `ExecStart` line of the service.
+`robot.launch.xml` takes `record:=true` and writes one bag with everything the stack reads and writes: the command chain, the lock, the actions, the gripper, the costmap, wheel and IMU data, odometry, diagnostics, the transforms and `/teleop/joy`. It's one bag for the whole stack, so the launches it includes don't record on their own. The bag is an MCAP file in `~/bags`, named `nantrobot_bringup_<date-time>`. `teleop.launch.xml` also takes `record:=true` and records only the gamepad and its commands, as `nantrobot_teleop_<date-time>`. Pass `bag_dir:=...` or `bag_topics:=...` to change where and what. To record at boot, add `record:=true` to the `ExecStart` line of the service.
 
 ### Teleop
 
-Teleop is a standalone launch for driving the robot around with an Xbox controller. It starts hardware, description and control itself, so do not run it alongside `robot.launch.xml`.
+Teleop drives the robot with an Xbox controller. It starts only the gamepad nodes, so launch it next to `robot.launch.xml`, which runs the rest:
 
 ```sh
 ros2 launch nantrobot_bringup teleop.launch.xml
 ```
 
-Control starts with the [game lock](../nantrobot_control/README.md#game-lock) engaged, which blocks teleop too. The bindings are in [`config/teleop.yaml`](config/teleop.yaml):
+Teleop bypasses the [game lock](../nantrobot_control/README.md#game-lock) and outranks strategy for both driving and the gripper, so it works while strategy runs or is locked. Its safety is RB, the deadman button: every binding needs it. The bindings are in [`config/teleop.yaml`](config/teleop.yaml):
 
 | Buttons | Action |
 | --- | --- |
-| Start / Back | Release / engage the game lock. |
 | Hold RB + left stick (forward) and right stick (turn) | Drive. |
 | RB + A, B or X | Switch suction cup 0, 1 or 2 on. |
-| LB + A, B or X | Switch suction cup 0, 1 or 2 off. |
+| RB + LB + A, B or X | Switch suction cup 0, 1 or 2 off. |
 | RB + D-pad up, left or right | Rotate the gripper to 0, +90° or −90°. |
 
-The gripper bindings fire once per press. The game lock stops the gripper too: release it with Start before using them. Button numbers follow `game_controller_node`'s layout, listed at the top of the file.
+The gripper bindings fire once per press, through `/control/gripper/teleop/*`. A gripper fault blocks them, as a drive fault blocks driving. Releasing RB stops driving, but not a gripper rotation already in progress: it ends on its own, within the bridge's goal timeout. Button numbers follow `game_controller_node`'s layout, listed at the top of the file.
 
 ### Set up the Pi
 
@@ -97,7 +96,7 @@ Set `TEST_BAG_DIR` to record the robot test to an MCAP bag. For example, `TEST_B
 | Files | Responsibility |
 | --- | --- |
 | [`launch/robot.launch.xml`](launch/robot.launch.xml) | Hardware, description, navigation and control. |
-| [`launch/teleop.launch.xml`](launch/teleop.launch.xml) | Gamepad bring-up, publishing `/control/cmd_vel/teleop`. |
+| [`launch/teleop.launch.xml`](launch/teleop.launch.xml)<br>[`config/teleop.yaml`](config/teleop.yaml) | Gamepad bring-up, publishing `/control/cmd_vel/teleop` and calling `/control/gripper/teleop/*`. |
 | [`scripts/setup_pi.sh`](scripts/setup_pi.sh) | One-time Pi setup for the MCU UART. |
 | [`systemd/nantrobot.service`](systemd/nantrobot.service)<br>[`scripts/prune_bags.sh`](scripts/prune_bags.sh) | Starts `robot.launch.xml` at boot, and prunes old bags before it starts. |
 | [`test/`](test/) | Launch file checks and the whole-robot test. |
@@ -112,3 +111,4 @@ These are the contracts with the other packages.
 | Direction | Contract |
 | --- | --- |
 | Bringup → control | Publish `geometry_msgs/msg/TwistStamped` from the gamepad on `/control/cmd_vel/teleop`. Control gives it priority 90. |
+| Bringup → control | Send gamepad gripper commands to `/control/gripper/teleop/rotate` and `/control/gripper/teleop/set_suction`. Control gives them priority 90. |

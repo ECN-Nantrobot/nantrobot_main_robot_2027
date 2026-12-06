@@ -43,9 +43,6 @@ McuBridgeNode::McuBridgeNode()
              std::shared_ptr<SetSuction::Request> request) {
         this->receive_suction_request(header, *request);
       });
-  this->game_lock_subscription = this->create_subscription<std_msgs::msg::Bool>(
-      this->settings.game_lock_topic, 10,
-      [this](const std_msgs::msg::Bool &msg) { this->receive_game_lock(msg.data); });
   for (std::size_t cup = 0; cup < suction_cups; ++cup)
     this->suction_state_publishers[cup] = this->create_publisher<std_msgs::msg::Bool>(
         this->settings.suction_namespace + "/suction_" + std::to_string(cup) + "/state", 10);

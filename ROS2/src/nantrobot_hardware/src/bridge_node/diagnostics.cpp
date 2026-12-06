@@ -125,7 +125,6 @@ void McuBridgeNode::publish_diagnostics() {
     gripper.values.push_back(item);
   };
   add_gripper("feedback_fresh", gripper_fresh ? "true" : "false");
-  add_gripper("game_locked", game_locked ? "true" : "false");
   if (last_gripper_feedback) {
     const auto flags = last_gripper_feedback->status;
     add_gripper("boot_id", std::to_string(last_gripper_feedback->boot_id));

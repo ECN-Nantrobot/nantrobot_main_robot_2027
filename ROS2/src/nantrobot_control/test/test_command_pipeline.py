@@ -6,13 +6,14 @@ import pytest
 import yaml
 
 
-def test_robot_starts_locked(control):
-    # The launch publishes the lock once, after twist_mux is up.
-    control.run_until(lambda: control.locked is True, 20)
+def test_robot_starts_locked_until_the_lock_is_released(control):
+    # Nothing has published the lock yet, and a lock that never received a message counts as engaged.
     control.reset()
     control.hold('nav', 0.2)
     control.run_for(1.5)
     assert all(abs(speed) < 0.01 for _, speed in control.output)
+    control.lock(False)
+    control.run_until(lambda: control.speed > 0.05)
 
 
 def test_unlocking_lets_commands_through_and_locking_stops_them(control):
@@ -22,6 +23,28 @@ def test_unlocking_lets_commands_through_and_locking_stops_them(control):
     control.run_until(lambda: control.speed > 0.05)
     control.lock(True)
     control.run_until(lambda: abs(control.speed) < 0.01)
+
+
+def test_teleop_bypasses_the_game_lock(control):
+    # Its safety is the gamepad's deadman button, which gates teleop_twist_joy upstream.
+    control.reset()
+    control.lock(True)
+    control.hold('nav', 0.2)
+    control.hold('teleop', 0.15)
+    control.run_until(lambda: control.speed > 0.05)
+    control.release('teleop')
+    control.run_until(lambda: abs(control.speed) < 0.01)
+    assert max(speed for _, speed in control.output) < 0.2
+
+
+def test_the_lock_engages_when_the_release_stops_arriving(control):
+    control.reset()
+    control.hold('nav', 0.2)
+    control.lock(False)
+    control.run_until(lambda: control.speed > 0.05)
+    control.lock(None)
+    # The lock times out after 0.5 s; allow for the smoother's deceleration on top.
+    control.run_until(lambda: abs(control.speed) < 0.01, 3)
 
 
 def test_drive_fault_or_a_silent_bridge_stops_every_input(control):
@@ -43,8 +66,8 @@ def test_drive_fault_or_a_silent_bridge_stops_every_input(control):
         control.faults['drive'] = False
 
 
-@pytest.mark.parametrize('fault', ['imu', 'gripper', 'sync'])
-def test_imu_gripper_and_sync_faults_stop_autonomy_but_not_teleop(control, fault):
+@pytest.mark.parametrize('fault', ['imu', 'sync'])
+def test_imu_and_sync_faults_stop_autonomy_but_not_teleop(control, fault):
     control.reset()
     control.lock(False)
     control.hold('nav', 0.2)

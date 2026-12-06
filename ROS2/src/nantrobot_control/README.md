@@ -1,6 +1,6 @@
 # nantrobot_control
 
-`nantrobot_control` decides which velocity command reaches the robot. It runs Nav2's behavior server (BackUp, Spin, DriveOnHeading), arbitrates between path following, behaviors and teleop, smooths the winner, and optionally passes it through the collision monitor before the MCU bridge.
+`nantrobot_control` decides which commands reach the robot. For driving, it runs Nav2's behavior server (BackUp, Spin, DriveOnHeading), arbitrates between path following, behaviors and teleop, smooths the winner, and optionally passes it through the collision monitor before the MCU bridge. For the gripper, `gripper_mux` arbitrates between teleop and strategy and forwards to the bridge.
 
 ```mermaid
 flowchart LR
@@ -11,6 +11,13 @@ flowchart LR
     smoother -- /control/cmd_vel --> hardware[mcu_bridge]
     smoother -. "/control/cmd_vel/smoothed<br>enable_collision_monitor:=true" .-> monitor[collision_monitor]
     monitor -. /control/cmd_vel .-> hardware
+```
+
+```mermaid
+flowchart LR
+    teleop -- "/control/gripper/teleop/*<br>priority 90" --> gmux[gripper_mux]
+    strategy -- "/control/gripper/strategy/*<br>priority 70" --> gmux
+    gmux -- "/hardware/gripper/rotate<br>/hardware/gripper/set_suction" --> hardware[mcu_bridge]
 ```
 
 ## Build and launch
@@ -37,7 +44,7 @@ Recording is off by default. Enable it at launch:
 ros2 launch nantrobot_control control.launch.xml record:=true
 ```
 
-It writes an MCAP bag in `~/bags` named `nantrobot_control_<date-time>` (split every 200 MB) with the topics this package reads or writes: the command chain (`/control/cmd_vel/*`), the behavior actions, the game lock and fault locks, the footprint, `/objects/points` for the collision monitor, and the transforms. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics, such as `/odometry/filtered` for comparing commands with the robot's response. `/objects/points` can be large, so drop it from `bag_topics` if the bags grow too fast.
+It writes an MCAP bag in `~/bags` named `nantrobot_control_<date-time>` (split every 200 MB) with the topics this package reads or writes: the command chain (`/control/cmd_vel/*`), the gripper inputs (`/control/gripper/*`), the behavior actions, the game lock and fault locks, the footprint, `/objects/points` for the collision monitor, and the transforms. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics, such as `/odometry/filtered` for comparing commands with the robot's response. `/objects/points` can be large, so drop it from `bag_topics` if the bags grow too fast.
 
 To plot a run, open the bag in [Foxglove](https://foxglove.dev/download) and add a Plot panel. Useful paths:
 
@@ -46,11 +53,14 @@ To plot a run, open the bag in [Foxglove](https://foxglove.dev/download) and add
 - `/control/cmd_vel.twist.linear.x`: the final command.
 - The same paths with `angular.z` for yaw rate.
 - `/control/lock/game_on.data`: the lock.
-- `/hardware/fault/drive.data`, `/hardware/fault/imu.data`, `/hardware/fault/gripper.data`, `/hardware/fault/sync.data`: the fault locks.
+- `/hardware/fault/drive.data`, `/hardware/fault/imu.data`, `/hardware/fault/sync.data`: the drive fault locks.
+- `/hardware/fault/gripper.data`: the gripper fault lock.
 
 ## Tests
 
 `test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, the hardware fault locks, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml`, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
+
+`test/test_gripper_mux.py` runs `gripper_mux` with the sources, priorities and lock from `config/gripper_mux.yaml` against a fake bridge. It checks the game lock on strategy goals and suction, teleop bypassing it, the gripper fault stopping and blocking every source, teleop preempting strategy, cancels, and goals the bridge rejects.
 
 ```sh
 colcon build --packages-up-to nantrobot_control --cmake-args -DBUILD_TESTING=ON
@@ -66,8 +76,10 @@ Set `TEST_BAG_DIR` to record the run to an MCAP bag, one per package, with each 
 | Files | Responsibility |
 | --- | --- |
 | [`launch/control.launch.xml`](launch/control.launch.xml)<br>[`config/behaviors.yaml`](config/behaviors.yaml)<br>[`config/twist_mux.yaml`](config/twist_mux.yaml)<br>[`config/velocity_smoother.yaml`](config/velocity_smoother.yaml) | Behavior server, command mux and velocity smoother. |
+| [`include/gripper_mux.hpp`](include/gripper_mux.hpp)<br>[`src/gripper_mux.cpp`](src/gripper_mux.cpp)<br>[`src/gripper_mux/`](src/gripper_mux/)<br>[`config/gripper_mux.yaml`](config/gripper_mux.yaml) | Gripper command mux: setup and parameters, locks, rotation goals and suction requests. |
 | [`launch/collision_monitor.launch.xml`](launch/collision_monitor.launch.xml)<br>[`config/collision_monitor.yaml`](config/collision_monitor.yaml) | Optional final command filter. `control.launch.xml` starts it when `enable_collision_monitor:=true`. |
 | [`test/test_command_pipeline.py`](test/test_command_pipeline.py)<br>[`test/conftest.py`](test/conftest.py) | Command pipeline tests and the simulated base they run against. |
+| [`test/test_gripper_mux.py`](test/test_gripper_mux.py) | Gripper mux tests and the fake bridge they run against. |
 | [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 
 ## Algorithms
@@ -78,20 +90,33 @@ Set `TEST_BAG_DIR` to record the run to an MCAP bag, one per package, with each 
 
 ### Game lock
 
-`twist_mux` has a lock on `/control/lock/game_on` (`std_msgs/msg/Bool`) at priority 100. While it is `true`, every input is blocked: path following (70), behaviors (80) and teleop (90). The hardware bridge follows the same topic to stop the gripper. The lock has no timeout, so it stays at the last value it received.
+`twist_mux` and `gripper_mux` both lock on `/control/lock/game_on` (`std_msgs/msg/Bool`) at priority 85. While it is engaged, path following (70), behaviors (80) and strategy's gripper commands (70) are blocked. Teleop (90) bypasses it: its safety is the gamepad's deadman button, RB, without which teleop sends nothing.
 
-`control.launch.xml` publishes `true` once, so the robot is locked until something publishes `false`. It waits until `twist_mux` is subscribed and publishes to every subscriber seen by then, so a bag recorder or Foxglove can't take the message before the mux does. Pass `lock_on_start:=false` to skip it. Nothing is locked if the lock never receives a message. Restarting `twist_mux` also clears it, so the owner of the lock republishes it. Strategy owns it during a match.
+The lock has a 0.5 s timeout, so `false` only releases it while it keeps arriving. It is engaged when the last message was `true`, when no message arrived in the last 0.5 s, and at startup, because `twist_mux` treats a lock that never received a message as timed out. Nothing has to publish `true` at boot, and the robot stops on its own if whoever released the lock crashes or loses the link. Strategy streams `false` during a match.
+
+`twist_mux` measures the timeout against the node clock. With `use_sim_time`, the clock starts at 0 before `/clock` arrives, and the lock would count as released for the first 0.5 s of sim time.
 
 ### Hardware fault locks
 
-`twist_mux` locks on the four faults the hardware bridge raises (see [Faults](../nantrobot_hardware/README.md#faults)). Each is a `std_msgs/msg/Bool` the bridge publishes at 10 Hz, with a 0.5 s timeout, so control also locks when the bridge stops publishing. Control fails safe even if strategy ignores the faults.
+`twist_mux` locks on the drive, IMU and sync faults the hardware bridge raises, and `gripper_mux` on the gripper fault (see [Faults](../nantrobot_hardware/README.md#faults)). Each is a `std_msgs/msg/Bool` the bridge publishes at 10 Hz, with a 0.5 s timeout, so control also locks when the bridge stops publishing. Control fails safe even if strategy ignores the faults.
 
 | Lock | Priority | Blocks |
 | --- | --- | --- |
 | `/hardware/fault/drive` | 110 | Every input, teleop included. |
+| `/control/lock/game_on` | 85 | Path following and behaviors. Teleop still drives. |
 | `/hardware/fault/imu` | 85 | Path following and behaviors. Teleop still drives. |
-| `/hardware/fault/gripper` | 85 | Path following and behaviors. Teleop still drives. |
+| `/hardware/fault/gripper` | 110 in `gripper_mux` only | Every gripper input, teleop included. Driving is not affected. |
 | `/hardware/fault/sync` | 85 | Path following and behaviors. Teleop still drives: it needs no timestamps, but odometry does. |
+
+### Gripper mux
+
+`gripper_mux` does for the gripper what `twist_mux` does for driving. Each source in `config/gripper_mux.yaml` gets a `RotateGripper` action and a `SetSuction` service under its namespace, with a priority: teleop is 90, strategy 70. Locks use the same rules and topics as `twist_mux`, measured on the steady clock: the game lock at 85 blocks strategy, and the gripper fault at 110 blocks every source, as the drive fault does for driving. No existing ROS package arbitrates actions or services, so this is our own node.
+
+* A goal is rejected while a lock of higher priority than its source is engaged, while a source of higher priority has a goal running, or while the bridge is unavailable.
+* A goal from the same or a higher source replaces the running one. The bridge runs one goal at a time and ends the old one with `PREEMPTED`.
+* When a lock engages, the running goals it blocks are canceled at the bridge and end with `LOCKED`. The message names the lock, such as `game_on` or `gripper_fault`. Suction is left as it is, so a held part is not dropped.
+* Cancels, feedback and results pass through. A goal the bridge rejects ends with `FAULT`.
+* A suction request is refused while a lock blocks its source, and is otherwise forwarded as it is.
 
 ### [Velocity Smoother](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/velocity_smoother/)
 
@@ -137,7 +162,8 @@ These are the contracts with the other packages.
 | Direction | Contract |
 | --- | --- |
 | Control → hardware | Publish the final command as `geometry_msgs/msg/TwistStamped` on `/control/cmd_vel`. Only one node publishes it: the velocity smoother, or the collision monitor when enabled. |
-| Hardware → control | Publish `std_msgs/msg/Bool` on `/hardware/fault/drive`, `/hardware/fault/imu`, `/hardware/fault/gripper` and `/hardware/fault/sync` at 10 Hz, `true` while that subsystem is faulted. Silence for 0.5 s counts as a fault. |
+| Control → hardware | Forward gripper goals to the `/hardware/gripper/rotate` action (`nantrobot_interfaces/action/RotateGripper`) and suction requests to the `/hardware/gripper/set_suction` service (`nantrobot_interfaces/srv/SetSuction`). Only `gripper_mux` calls them. |
+| Hardware → control | Publish `std_msgs/msg/Bool` on `/hardware/fault/drive`, `/hardware/fault/imu`, `/hardware/fault/gripper` and `/hardware/fault/sync` at 10 Hz, `true` while that subsystem is faulted. Silence for 0.5 s counts as a fault. The gripper fault locks the gripper, the others driving. |
 
 ### `nantrobot_localization`
 
@@ -149,8 +175,9 @@ These are the contracts with the other packages.
 
 | Direction | Contract |
 | --- | --- |
-| Strategy → control | Publish `std_msgs/msg/Bool` on `/control/lock/game_on`. `true` blocks all motion, including teleop, and `false` releases it. Strategy is the only node that publishes it after startup: `false` when the match starts, `true` when it ends. |
-| Strategy → control | Republish the current value at a few hertz, so a dropped message or a restarted `twist_mux` corrects itself. Control publishes `true` once at start. |
+| Strategy → control | Publish `std_msgs/msg/Bool` on `/control/lock/game_on`. `true` blocks path following, behaviors and strategy's gripper commands, and `false` releases them. Teleop is not affected. Strategy owns it during a match: it streams `false` from the start of the match and publishes `true` at the end. |
+| Strategy → control | Stream `false` faster than every 0.5 s, for example at 10 Hz. When it stops arriving the lock engages, so a crashed or stalled strategy stops the robot. |
+| Strategy → control | Rotate the gripper through the `/control/gripper/strategy/rotate` action (`nantrobot_interfaces/action/RotateGripper`) and switch cups through the `/control/gripper/strategy/set_suction` service (`nantrobot_interfaces/srv/SetSuction`). Goals end with `LOCKED` when the game lock or the gripper fault engages, and `PREEMPTED` when teleop takes over. Switching a cup on succeeds once its vacuum sensor detects a part. |
 
 ### `nantrobot_vision`
 

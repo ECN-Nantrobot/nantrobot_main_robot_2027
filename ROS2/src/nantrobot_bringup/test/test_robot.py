@@ -134,16 +134,11 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
                 rclpy.spin_once(node, timeout_sec=0.02)
                 time.sleep(0.005)
 
-        # Subscribe before anything is up, so the one-off lock message cannot be missed.
-        locked = []
-        node.create_subscription(Bool, '/control/lock/game_on', lambda m: locked.append(m.data), 10)
         # Goals are rejected until the lifecycle managers have activated the servers.
         active = set()
         node.create_subscription(
             Status, '/control/bond', lambda status: status.active and active.add(status.id), 10)
         step_until(lambda: {'controller_server', 'velocity_smoother'} <= active, 60)
-        # The launch publishes the lock once, after twist_mux is up.
-        step_until(lambda: True in locked, 30)
         client = ActionClient(node, FollowPath, '/control/follow_path')
         step_until(client.server_is_ready)
         path = RobotPath()

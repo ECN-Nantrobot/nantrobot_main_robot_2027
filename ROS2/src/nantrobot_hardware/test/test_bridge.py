@@ -96,8 +96,11 @@ class Faults:
 
 def test_faults_are_raised_until_feedback_arrives(bridge):
     faults = Faults(bridge)
+    # Unanswered, so the clock cannot sync before the first fault message is published.
+    bridge.answer_sync = False
     bridge.start()
     bridge.pump(lambda: all(faults[name] for name in ('drive', 'imu', 'gripper', 'sync')))
+    bridge.answer_sync = True
 
     def feed():
         bridge.healthy()
@@ -191,10 +194,8 @@ def cup(index):
 
 
 class Gripper:
-    def __init__(self, bridge, settings, locked=False):
+    def __init__(self, bridge, settings):
         self.bridge = bridge
-        self.locked = locked
-        self.lock = bridge.node.create_publisher(Bool, bridge.topic('lock'), 10)
         self.status = 0
         self.rotation = 0.0
         self.cups = 0
@@ -207,14 +208,9 @@ class Gripper:
         bridge.node.create_subscription(JointState, bridge.topic('joint_states'),
                                         self.joints.append, 10)
         bridge.pump(lambda: self.client.server_is_ready() and self.suction.service_is_ready() and
-                    (self.locked is None or self.lock.get_subscription_count()) and
                     any(m.name == [joint] for m in self.joints), self.feed)
-        # One more round, so the bridge has the lock value published since it subscribed.
-        self.pump_frames(1)
 
     def feed(self):
-        if self.locked is not None:  # None: nobody publishes the lock
-            self.lock.publish(Bool(data=self.locked))
         os.write(self.bridge.master, gripper_feedback(
             0, self.status, rotation_rad=self.rotation, suction=self.cups))
 
@@ -341,37 +337,6 @@ def test_gripper_fault_keeps_suction_and_is_raised(bridge, settings):
     bridge.pump(lambda: faults['gripper'], gripper.feed)
     _, _, suction, flags = gripper.pump_frames(2)
     assert (suction, flags) == (cup(1), 0)
-
-
-def test_gripper_starts_locked(bridge, settings):
-    bridge.start()
-    gripper = Gripper(bridge, settings, locked=None)
-    assert not gripper.send(0.5).accepted
-    response = gripper.wait(gripper.set_suction(0, True))
-    assert not response.success
-
-
-def test_game_lock_stops_the_gripper_but_keeps_suction(bridge, settings):
-    bridge.start()
-    gripper = Gripper(bridge, settings)
-    gripper.cups = cup(1)
-    handle = gripper.send(0.5)
-    assert handle.accepted
-    gripper.pump_frames(1)
-
-    gripper.locked = True
-    outcome = gripper.wait(handle.get_result_async())
-    assert outcome.status == GoalStatus.STATUS_ABORTED
-    assert outcome.result.code == RotateGripper.Result.LOCKED
-    _, _, suction, flags = gripper.pump_frames(2)
-    assert (suction, flags) == (cup(1), 0)
-    assert not gripper.send(0.5).accepted
-    response = gripper.wait(gripper.set_suction(1, False))
-    assert not response.success and 'Game lock' in response.message
-
-    gripper.locked = False
-    gripper.pump_frames(2)
-    assert gripper.send(0.5).accepted
 
 
 def test_gripper_goal_times_out(bridge, settings):

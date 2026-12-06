@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <launch>
-  <include file="$(find-pkg-share nantrobot_hardware)/launch/hardware.launch.xml" />
-  <include file="$(find-pkg-share nantrobot_description)/launch/description.launch.xml" />
-  <include file="$(find-pkg-share nantrobot_control)/launch/control.launch.xml">
-    <arg name="enable_collision_monitor" value="false"/>
-  </include>
-
+  <!-- Gamepad only. Launch it next to robot.launch.xml, which runs hardware, control and the rest. -->
   <arg name="teleop_params_file"
     default="$(find-pkg-share nantrobot_bringup)/config/teleop.yaml" />
 
@@ -27,12 +22,12 @@
   <arg name="record" default="false" />
   <arg name="bag_dir" default="$(env HOME)/bags" />
   <arg name="bag_topics"
-    default="^/control/(cmd_vel(/.*)?|lock/game_on|speed_limit|follow_path/.*|(backup|spin|drive_on_heading)/.*|gripper/.*|local_costmap/.*|local_plan|received_global_plan|transformed_global_plan)$|^/(hardware/fault/.*|joint_states|imu/data_raw|diagnostics|odometry/filtered|objects/.*|tf|tf_static|strategy/carrying_box|teleop/joy)$" />
+    default="^/teleop/joy$|^/control/(cmd_vel/teleop|gripper/teleop/.*)$" />
   <!-- The shell command holds no substitutions, because launch splits the text around them. -->
   <executable if="$(var record)" output="screen"
     cmd="bash -c 'mkdir -p &quot;$BAG_DIR&quot; &amp;&amp; exec ros2 bag record --storage mcap --max-bag-size 200000000 --regex &quot;$BAG_TOPICS&quot; --output &quot;$BAG_DIR&quot;/&quot;$BAG_PREFIX&quot;_`date +%Y%m%d-%H%M%S`'">
     <env name="BAG_DIR" value="$(var bag_dir)" />
     <env name="BAG_TOPICS" value="$(var bag_topics)" />
-    <env name="BAG_PREFIX" value="nantrobot_bringup" />
+    <env name="BAG_PREFIX" value="nantrobot_teleop" />
   </executable>
 </launch>

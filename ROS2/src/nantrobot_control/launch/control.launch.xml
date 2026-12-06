@@ -6,23 +6,18 @@
     default="$(find-pkg-share nantrobot_control)/config/velocity_smoother.yaml" />
   <arg name="twist_mux_params_file"
     default="$(find-pkg-share nantrobot_control)/config/twist_mux.yaml" />
+  <arg name="gripper_mux_params_file"
+    default="$(find-pkg-share nantrobot_control)/config/gripper_mux.yaml" />
   <arg name="collision_monitor_params_file"
     default="$(find-pkg-share nantrobot_control)/config/collision_monitor.yaml" />
   <arg name="enable_collision_monitor" default="false" />
 
   <arg name="autostart" default="true" />
 
-  <arg name="lock_on_start" default="true" />
-
   <arg name="record" default="false" />
   <arg name="bag_dir" default="$(env HOME)/bags" />
   <arg name="bag_topics"
-    default="^/control/(cmd_vel(/.*)?|lock/game_on|(backup|spin|drive_on_heading)/.*|local_costmap/published_footprint)$|^/(tf|tf_static|objects/points|hardware/fault/.*)$" />
-
-  <!-- Publishes the lock once, after twist_mux is subscribed, and to every subscriber seen by then, so a
-       bag recorder or Foxglove cannot take the message first. No substitutions: launch splits the text around them. -->
-  <executable if="$(var lock_on_start)" output="screen"
-    cmd="bash -c 'until ros2 topic info -v /control/lock/game_on | grep -q &quot;Node name: twist_mux&quot;; do sleep 0.2; done; n=`ros2 topic info /control/lock/game_on | awk &quot;/Subscription count/ {print \$3}&quot;`; exec ros2 topic pub --once -w $n /control/lock/game_on std_msgs/msg/Bool &quot;{data: true}&quot;'" />
+    default="^/control/(cmd_vel(/.*)?|lock/game_on|gripper/.*|(backup|spin|drive_on_heading)/.*|local_costmap/published_footprint)$|^/(tf|tf_static|objects/points|hardware/fault/.*)$" />
 
   <!-- The shell command holds no substitutions, because launch splits the text around them. -->
   <executable if="$(var record)" output="screen"
@@ -45,6 +40,11 @@
     namespace="/control" name="twist_mux">
     <param from="$(var twist_mux_params_file)" />
     <remap from="cmd_vel_out" to="/control/cmd_vel/raw" />
+  </node>
+
+  <node pkg="nantrobot_control" exec="gripper_mux"
+    namespace="/control" name="gripper_mux">
+    <param from="$(var gripper_mux_params_file)" />
   </node>
 
   <node pkg="nav2_velocity_smoother" exec="velocity_smoother"

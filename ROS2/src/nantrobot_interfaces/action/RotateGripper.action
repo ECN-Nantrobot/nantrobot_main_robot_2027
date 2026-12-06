@@ -10,7 +10,8 @@ uint8 FAULT=1       # Gripper fault, stale gripper feedback, or the MCU disconne
 uint8 TIMED_OUT=2   # The target was not reached within the timeout.
 uint8 PREEMPTED=3   # A newer goal replaced this one.
 uint8 CANCELED=4
-uint8 LOCKED=5      # The game lock was engaged.
+uint8 LOCKED=5      # A gripper_mux lock, such as the game lock or the gripper fault, was engaged.
+                    # The message names it.
 uint8 code
 string message
 float64 rotation_rad  # Last measured rotation in rad, NaN when unknown.

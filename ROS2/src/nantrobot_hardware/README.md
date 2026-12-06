@@ -30,7 +30,7 @@ Recording is off by default. Enable it at launch:
 ros2 launch nantrobot_hardware hardware.launch.xml record:=true
 ```
 
-It records what the bridge reads and writes: `/control/cmd_vel`, the gripper action and suction state under `/control/gripper/`, `/joint_states`, `/imu/data_raw` and `/diagnostics`. Bags are MCAP files in `~/bags`, named `nantrobot_hardware_<date-time>`, and split every 200 MB. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics. Open them in [Foxglove](https://foxglove.dev/download).
+It records what the bridge reads and writes: `/control/cmd_vel`, the gripper action, service and suction state under `/hardware/gripper/`, `/joint_states`, `/imu/data_raw` and `/diagnostics`. Bags are MCAP files in `~/bags`, named `nantrobot_hardware_<date-time>`, and split every 200 MB. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics. Open them in [Foxglove](https://foxglove.dev/download).
 
 ## Tests
 
@@ -75,24 +75,23 @@ The bridge keeps running when feedback stops. It raises one fault per subsystem 
 | `/hardware/fault/gripper` | The MCU is disconnected, gripper feedback is older than `gripper_feedback_timeout_ms`, or the MCU reports a gripper fault. | The `RotateGripper` goal aborts with `FAULT` and new goals are rejected. Suction is left as it is. |
 | `/hardware/fault/sync` | The MCU is disconnected or the clock is not synced. | Wheel, gripper and IMU feedback can't be stamped, so `/joint_states` and `/imu/data_raw` stop. |
 
-Freshness is judged by arrival time, so drive and the gripper work without clock sync: only the feedback published to ROS needs it. Other packages decide what each fault means for them: control locks every velocity input on the drive fault, and the autonomous ones (path following and behaviors) on the IMU, gripper and sync faults. `/diagnostics` gives the reason for each.
+Freshness is judged by arrival time, so drive and the gripper work without clock sync: only the feedback published to ROS needs it. Other packages decide what each fault means for them: control locks every velocity input on the drive fault, the autonomous velocity inputs (path following and behaviors) on the IMU and sync faults, and every gripper input on the gripper fault. `/diagnostics` gives the reason for each.
 
 ### Command safety
 
 The bridge sends a `DriveCommand` at `drive_command_rate_hz`. It permits drive only while the latest `/control/cmd_vel` is younger than `cmd_vel_timeout_ms` and there is no drive fault. Otherwise it sends a zero command with drive permission cleared. After a reconnect or firmware reboot, it ignores commands stamped before the link came back.
 
-The bridge sends a `GripperCommand` at `gripper_command_rate_hz` whenever the MCU is connected, so the MCU's timeout means a lost link rather than an idle gripper. The command carries every cup's state, so the bridge sends none on a connection until the first `GripperFeedback` reports the cups. A cup the strategy has not switched keeps the state the MCU reports. The bridge enables rotation only while a `RotateGripper` goal is active:
+The bridge sends a `GripperCommand` at `gripper_command_rate_hz` whenever the MCU is connected, so the MCU's timeout means a lost link rather than an idle gripper. The command carries every cup's state, so the bridge sends none on a connection until the first `GripperFeedback` reports the cups. A cup the strategy has not switched stays on only while its sensor reports a held part, so a bridge restart does not drop a part. The bridge enables rotation only while a `RotateGripper` goal is active:
 
-* It accepts a goal only while there is no gripper fault and the game lock is released. It rejects a non-finite target, a negative tolerance or a negative timeout.
+* It accepts a goal only while there is no gripper fault. It rejects a non-finite target, a negative tolerance or a negative timeout.
 * It succeeds (`SUCCEEDED`) once the measured rotation is within `tolerance_rad`, or `gripper_goal_tolerance_rad` when that is zero.
 * It fails with `FAULT` on a gripper fault or a firmware reboot, and with `TIMED_OUT` when the target is not reached within `timeout`, or `gripper_goal_timeout_ms` when that is zero.
-* Engaging the game lock ends the goal with `LOCKED`.
 * A new goal ends the active one with `PREEMPTED`. A canceled goal ends at once with `CANCELED`.
 * After the goal ends, the target stays in the frames but rotation is not enabled, so the MCU holds the rotation still.
 
-A `SetSuction` request succeeds once gripper feedback reports the requested state for that cup, and fails after `suction_confirm_timeout_ms`, for a cup other than 0 to 2, or when a newer request for the same cup replaces it. The cups have no vacuum sensor, so success means the MCU switched the cup, not that it holds a part. While the game lock is engaged, requests are refused and the cups keep their state, so a held part is not dropped.
+The `suction` bits in `GripperFeedback` come from each cup's vacuum sensor. A `SetSuction` request succeeds once the sensor reports the requested state for that cup: switching on succeeds once the cup holds a part, and switching off once it has released it. It fails after `suction_confirm_timeout_ms`, for a cup other than 0 to 2, or when a newer request for the same cup replaces it. A failed request to switch on leaves the cup on, so strategy can wait longer or switch it off.
 
-The bridge follows the game lock on `game_lock_topic` (`/control/lock/game_on`) like `twist_mux` does, but starts locked: the gripper does nothing until the lock is released. A reconnect or firmware reboot aborts the goal, fails pending suction requests and forgets the targets, so every cup follows the MCU's report again.
+The bridge does not arbitrate or follow the game lock: `gripper_mux` in [`nantrobot_control`](../nantrobot_control/README.md#gripper-mux) does both, and is the only caller of the bridge's gripper action and service. A reconnect or firmware reboot aborts the goal, fails pending suction requests and forgets the targets, so every cup follows the MCU's report again.
 
 ## Contracts
 
@@ -103,16 +102,14 @@ These are the contracts with the other packages.
 | Direction | Contract |
 | --- | --- |
 | Control → hardware | Publish `geometry_msgs/msg/TwistStamped` on `/control/cmd_vel` with a current stamp. `linear.x` is forward speed in m/s and `angular.z` is yaw rate in rad/s. |
-| Hardware → control | Publish `/hardware/fault/drive`, `/hardware/fault/imu`, `/hardware/fault/gripper` and `/hardware/fault/sync` (`std_msgs/msg/Bool`) at 10 Hz. Control locks all inputs on the drive fault, and the autonomous inputs on the other three. See [Faults](#faults). |
-| Control → hardware | The game lock `/control/lock/game_on` (`std_msgs/msg/Bool`) also stops the gripper. |
+| Hardware → control | Publish `/hardware/fault/drive`, `/hardware/fault/imu`, `/hardware/fault/gripper` and `/hardware/fault/sync` (`std_msgs/msg/Bool`) at 10 Hz. Control locks all drive inputs on the drive fault, the autonomous drive inputs on the IMU and sync faults, and all gripper inputs on the gripper fault. See [Faults](#faults). |
+| Control → hardware | Rotate the gripper with the [`nantrobot_interfaces/action/RotateGripper`](../nantrobot_interfaces/action/RotateGripper.action) action `/hardware/gripper/rotate`, and switch suction cup 0, 1 or 2 with the [`nantrobot_interfaces/srv/SetSuction`](../nantrobot_interfaces/srv/SetSuction.srv) service `/hardware/gripper/set_suction`. Only `gripper_mux` calls them. See [Command safety](#command-safety). |
 
 ### `nantrobot_strategy`
 
 | Direction | Contract |
 | --- | --- |
-| Strategy → hardware | Rotate the gripper with the [`nantrobot_interfaces/action/RotateGripper`](../nantrobot_interfaces/action/RotateGripper.action) action `/control/gripper/rotate`. See [Command safety](#command-safety). |
-| Strategy → hardware | Switch suction cup 0, 1 or 2 with the [`nantrobot_interfaces/srv/SetSuction`](../nantrobot_interfaces/srv/SetSuction.srv) service `/control/gripper/set_suction`. |
-| Hardware → strategy | Publish each cup's suction state as `std_msgs/msg/Bool` on `/control/gripper/suction_N/state`. |
+| Hardware → strategy | Publish whether each cup holds a part, from its vacuum sensor, as `std_msgs/msg/Bool` on `/hardware/gripper/suction_N/state`. |
 | Hardware → strategy | Publish the gripper rotation as `sensor_msgs/msg/JointState` on `/joint_states`. |
 | Hardware → strategy | Publish `/hardware/fault/gripper` (`std_msgs/msg/Bool`) at 10 Hz. |
 
@@ -136,7 +133,7 @@ The firmware in [`Firmware/`](../../../Firmware/) and the bridge exchange the fo
 | Hardware → firmware | Send `GripperCommand` with the absolute rotation target, the state of each suction cup, and rotation permission. |
 | Hardware → firmware | Send `TimeSyncRequest` on connect, after a firmware reboot, after a failed sync, and at `sync_request_rate_hz` (0.1 Hz). |
 | Firmware → hardware | Stream `DriveFeedback` with measured wheel positions and speeds, sample time, and drive status. |
-| Firmware → hardware | Stream `GripperFeedback` with the measured rotation, each cup's suction state, sample time, and gripper status. |
+| Firmware → hardware | Stream `GripperFeedback` with the measured rotation, each cup's vacuum sensor, sample time, and gripper status. |
 | Firmware → hardware | Answer each `TimeSyncRequest` with `TimeSyncReply`. |
 | Firmware → hardware | Stream `ImuFeedback` with angular velocity in rad/s, acceleration in m/s², and sample time. |
 
@@ -272,7 +269,7 @@ Both endpoints COBS-encode the complete message below, including its CRC, and ap
 | 0 | `boot_id` | `u32` | Current MCU boot ID, shared with the other feedback messages. |
 | 4 | `sample_time_us` | `u64` | Gripper sample time in µs since boot. |
 | 12 | `rotation_rad` | `f32` | Measured rotation in radians. |
-| 16 | `suction` | `u8` | Bit N is set while cup N is switched on (bits 0 to 2). There is no vacuum sensor, so it does not say whether the cup holds a part. |
+| 16 | `suction` | `u8` | Bit N is set while cup N's vacuum sensor detects a held part (bits 0 to 2). |
 | 17 | `last_applied_sequence` | `u32` | Sequence of the last applied gripper command. |
 | 21 | `status` | `u8` | Flags below. |
 

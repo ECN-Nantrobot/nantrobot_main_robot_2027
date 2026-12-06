@@ -96,13 +96,12 @@ McuBridgeNode::Settings McuBridgeNode::load_settings() {
       this->declare_parameter<std::string>("right_wheel_joint", "right_wheel_joint"),
       this->declare_parameter<std::string>("gripper_rotation_joint", "gripper_rotation_joint"),
       this->declare_parameter<std::string>("cmd_vel_topic", "/control/cmd_vel"),
-      this->declare_parameter<std::string>("rotate_gripper_action", "/control/gripper/rotate"),
-      this->declare_parameter<std::string>("set_suction_service", "/control/gripper/set_suction"),
-      this->declare_parameter<std::string>("suction_namespace", "/control/gripper"),
+      this->declare_parameter<std::string>("rotate_gripper_action", "/hardware/gripper/rotate"),
+      this->declare_parameter<std::string>("set_suction_service", "/hardware/gripper/set_suction"),
+      this->declare_parameter<std::string>("suction_namespace", "/hardware/gripper"),
       this->declare_parameter<std::string>("joint_states_topic", "/joint_states"),
       this->declare_parameter<std::string>("imu_topic", "/imu/data_raw"),
       this->declare_parameter<std::string>("fault_namespace", "/hardware/fault"),
-      this->declare_parameter<std::string>("game_lock_topic", "/control/lock/game_on"),
       serial_device(*this),
       serial_config(*this)};
 }

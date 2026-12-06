@@ -25,7 +25,7 @@ def imu_feedback(*, boot_id=1, sample_time_us=None, angular=(0, 0, 0), linear=(0
 
 def gripper_feedback(sequence=0, status=0, *, boot_id=1, sample_time_us=None, rotation_rad=0.0,
                      suction=0):
-    """suction has bit N set when cup N is switched on."""
+    """suction has bit N set while cup N's vacuum sensor detects a held part."""
     if sample_time_us is None:
         sample_time_us = time.monotonic_ns() // 1000
     payload = struct.pack('<IQfBIB', boot_id, sample_time_us, rotation_rad, suction, sequence,

@@ -43,7 +43,6 @@ private:
                                const SetSuction::Request &request);
   void answer_suction_request(std::size_t cup, bool success, const std::string &message);
   void reset_gripper(const std::string &reason);
-  void receive_game_lock(bool locked);
   void send_drive_command();
   void send_gripper_command();
   void read_serial();
@@ -84,7 +83,7 @@ private:
     double gripper_goal_tolerance;
     std::string imu_frame, left_joint, right_joint, gripper_rotation_joint;
     std::string cmd_topic, rotate_action, suction_service, suction_namespace;
-    std::string joint_topic, imu_topic, fault_namespace, game_lock_topic;
+    std::string joint_topic, imu_topic, fault_namespace;
     std::string serial_device;
     drivers::serial_driver::SerialPortConfig serial_config;
   };
@@ -123,8 +122,6 @@ private:
     std::chrono::steady_clock::time_point deadline;
   };
   std::optional<GripperGoal> gripper_goal;
-  // Locked until released: control's startup lock may arrive before this subscribes.
-  bool game_locked = true;
   // Cups switched through SetSuction. Other cups keep the state the MCU reports.
   std::array<std::optional<bool>, suction_cups> suction_on;
   struct SuctionRequest {
@@ -145,7 +142,6 @@ private:
       command_subscription;
   rclcpp_action::Server<RotateGripper>::SharedPtr rotate_action_server;
   rclcpp::Service<SetSuction>::SharedPtr suction_service;
-  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr game_lock_subscription;
   rclcpp::Publisher<sensor_msgs::msg::JointState>::SharedPtr
       joint_state_publisher;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_publisher;

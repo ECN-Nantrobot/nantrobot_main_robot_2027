@@ -16,18 +16,14 @@
     locks:
       game_on:
         topic: /control/lock/game_on
-        timeout: 0.0
-        priority: 100
+        timeout: 0.5
+        priority: 85  # Below teleop (90): teleop bypasses the game lock, gated by its deadman button.
       drive_fault:
         topic: /hardware/fault/drive
         timeout: 0.5
         priority: 110
       imu_fault:
         topic: /hardware/fault/imu
-        timeout: 0.5
-        priority: 85
-      gripper_fault:
-        topic: /hardware/fault/gripper
         timeout: 0.5
         priority: 85
       sync_fault:

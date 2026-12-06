@@ -1,15 +1,14 @@
 mcu_bridge:
   ros__parameters:
     cmd_vel_topic: /control/cmd_vel
-    rotate_gripper_action: /control/gripper/rotate
-    set_suction_service: /control/gripper/set_suction
-    suction_namespace: /control/gripper  # publishes suction_<cup>/state for cups 0 to 2
+    rotate_gripper_action: /hardware/gripper/rotate
+    set_suction_service: /hardware/gripper/set_suction
+    suction_namespace: /hardware/gripper  # publishes suction_<cup>/state for cups 0 to 2: true while the cup holds a part
     joint_states_topic: /joint_states
     imu_topic: /imu/data_raw
     imu_frame: imu_frame
     fault_namespace: /hardware/fault
     fault_rate_hz: 10.0
-    game_lock_topic: /control/lock/game_on
     protocol_version: 0x01
     serial_port: "/dev/serial0"
     serial_by_id: ""

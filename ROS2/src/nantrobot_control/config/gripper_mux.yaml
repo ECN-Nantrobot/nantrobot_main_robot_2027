@@ -1,0 +1,19 @@
+/control/gripper_mux:
+  ros__parameters:
+    output: /hardware/gripper
+    sources:
+      teleop:
+        namespace: /control/gripper/teleop
+        priority: 90
+      strategy:
+        namespace: /control/gripper/strategy
+        priority: 70
+    locks:
+      game_on:
+        topic: /control/lock/game_on
+        timeout: 0.5
+        priority: 85
+      gripper_fault:
+        topic: /hardware/fault/gripper
+        timeout: 0.5
+        priority: 110

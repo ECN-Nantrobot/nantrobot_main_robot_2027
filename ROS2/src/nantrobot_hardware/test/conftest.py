@@ -98,7 +98,6 @@ class Bridge:
             'joint_states_topic': self.topic('joint_states'),
             'imu_topic': self.topic('imu'),
             'fault_namespace': self.topic('fault'),
-            'game_lock_topic': self.topic('lock'),
             **params,
         }
         arguments = [item for key, value in params.items() for item in ('-p', f'{key}:={value}')]
