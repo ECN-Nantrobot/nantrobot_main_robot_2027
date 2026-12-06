@@ -37,7 +37,7 @@ Recording is off by default. Enable it at launch:
 ros2 launch nantrobot_control control.launch.xml record:=true
 ```
 
-It writes an MCAP bag in `~/bags` named `nantrobot_control_<date-time>` (split every 200 MB) with the topics this package reads or writes: the command chain (`/control/cmd_vel/*`), the behavior actions, the lock, the footprint, `/objects/points` for the collision monitor, and the transforms. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics, such as `/odometry/filtered` for comparing commands with the robot's response. `/objects/points` can be large, so drop it from `bag_topics` if the bags grow too fast.
+It writes an MCAP bag in `~/bags` named `nantrobot_control_<date-time>` (split every 200 MB) with the topics this package reads or writes: the command chain (`/control/cmd_vel/*`), the behavior actions, the game lock and fault locks, the footprint, `/objects/points` for the collision monitor, and the transforms. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics, such as `/odometry/filtered` for comparing commands with the robot's response. `/objects/points` can be large, so drop it from `bag_topics` if the bags grow too fast.
 
 To plot a run, open the bag in [Foxglove](https://foxglove.dev/download) and add a Plot panel. Useful paths:
 
@@ -46,10 +46,11 @@ To plot a run, open the bag in [Foxglove](https://foxglove.dev/download) and add
 - `/control/cmd_vel.twist.linear.x`: the final command.
 - The same paths with `angular.z` for yaw rate.
 - `/control/lock/game_on.data`: the lock.
+- `/hardware/fault/drive.data`, `/hardware/fault/imu.data`, `/hardware/fault/gripper.data`, `/hardware/fault/sync.data`: the fault locks.
 
 ## Tests
 
-`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml`, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
+`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, the hardware fault locks, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml`, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
 
 ```sh
 colcon build --packages-up-to nantrobot_control --cmake-args -DBUILD_TESTING=ON
@@ -77,13 +78,24 @@ Set `TEST_BAG_DIR` to record the run to an MCAP bag, one per package, with each 
 
 ### Game lock
 
-`twist_mux` has a lock on `/control/lock/game_on` (`std_msgs/msg/Bool`) at priority 100. While it is `true`, every input is blocked: path following (70), behaviors (80) and teleop (90). The lock has no timeout, so it stays at the last value it received.
+`twist_mux` has a lock on `/control/lock/game_on` (`std_msgs/msg/Bool`) at priority 100. While it is `true`, every input is blocked: path following (70), behaviors (80) and teleop (90). The hardware bridge follows the same topic to stop the gripper. The lock has no timeout, so it stays at the last value it received.
 
 `control.launch.xml` publishes `true` once, so the robot is locked until something publishes `false`. It waits until `twist_mux` is subscribed and publishes to every subscriber seen by then, so a bag recorder or Foxglove can't take the message before the mux does. Pass `lock_on_start:=false` to skip it. Nothing is locked if the lock never receives a message. Restarting `twist_mux` also clears it, so the owner of the lock republishes it. Strategy owns it during a match.
 
+### Hardware fault locks
+
+`twist_mux` locks on the four faults the hardware bridge raises (see [Faults](../nantrobot_hardware/README.md#faults)). Each is a `std_msgs/msg/Bool` the bridge publishes at 10 Hz, with a 0.5 s timeout, so control also locks when the bridge stops publishing. Control fails safe even if strategy ignores the faults.
+
+| Lock | Priority | Blocks |
+| --- | --- | --- |
+| `/hardware/fault/drive` | 110 | Every input, teleop included. |
+| `/hardware/fault/imu` | 85 | Path following and behaviors. Teleop still drives. |
+| `/hardware/fault/gripper` | 85 | Path following and behaviors. Teleop still drives. |
+| `/hardware/fault/sync` | 85 | Path following and behaviors. Teleop still drives: it needs no timestamps, but odometry does. |
+
 ### [Velocity Smoother](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/velocity_smoother/)
 
-Nav2's Velocity Smoother limits speed and acceleration at 25 Hz in open loop. It stamps its output with the smoothing time so the bridge sees fresh commands. The limits in `config/velocity_smoother.yaml` are provisional and need tuning on the robot.
+Nav2's Velocity Smoother limits speed and acceleration at 50 Hz in open loop. It stamps its output with the smoothing time so the bridge sees fresh commands. The limits in `config/velocity_smoother.yaml` are provisional and need tuning on the robot.
 
 ### [Collision Monitor](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/collision_monitor/)
 
@@ -125,6 +137,7 @@ These are the contracts with the other packages.
 | Direction | Contract |
 | --- | --- |
 | Control → hardware | Publish the final command as `geometry_msgs/msg/TwistStamped` on `/control/cmd_vel`. Only one node publishes it: the velocity smoother, or the collision monitor when enabled. |
+| Hardware → control | Publish `std_msgs/msg/Bool` on `/hardware/fault/drive`, `/hardware/fault/imu`, `/hardware/fault/gripper` and `/hardware/fault/sync` at 10 Hz, `true` while that subsystem is faulted. Silence for 0.5 s counts as a fault. |
 
 ### `nantrobot_localization`
 

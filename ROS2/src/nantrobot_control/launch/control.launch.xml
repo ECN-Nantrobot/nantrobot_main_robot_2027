@@ -14,11 +14,10 @@
 
   <arg name="lock_on_start" default="true" />
 
-  <!-- Records the topics this package reads or writes. See "Recording a run" in the README. -->
   <arg name="record" default="false" />
   <arg name="bag_dir" default="$(env HOME)/bags" />
   <arg name="bag_topics"
-    default="^/control/(cmd_vel(/.*)?|lock/game_on|(backup|spin|drive_on_heading)/.*|local_costmap/published_footprint)$|^/(tf|tf_static|objects/points)$" />
+    default="^/control/(cmd_vel(/.*)?|lock/game_on|(backup|spin|drive_on_heading)/.*|local_costmap/published_footprint)$|^/(tf|tf_static|objects/points|hardware/fault/.*)$" />
 
   <!-- Publishes the lock once, after twist_mux is subscribed, and to every subscriber seen by then, so a
        bag recorder or Foxglove cannot take the message first. No substitutions: launch splits the text around them. -->

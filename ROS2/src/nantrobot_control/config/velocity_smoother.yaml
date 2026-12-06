@@ -2,11 +2,11 @@
   ros__parameters:
     enable_stamped_cmd_vel: true
     stamp_smoothed_velocity_with_smoothing_time: true
-    smoothing_frequency: 25.0
+    smoothing_frequency: 50.0
     feedback: OPEN_LOOP
     scale_velocities: false
     max_velocity: [1.0, 0.0, 3.0]
     min_velocity: [-1.0, 0.0, -3.0]
-    max_accel: [1.0, 0.0, 4.0]
-    max_decel: [-1.2, 0.0, -5.0]
+    max_accel: [2.0, 0.0, 8.0]
+    max_decel: [-2.5, 0.0, -10.0]
     velocity_timeout: 0.15

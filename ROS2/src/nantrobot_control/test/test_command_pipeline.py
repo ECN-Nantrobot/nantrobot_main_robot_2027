@@ -24,6 +24,43 @@ def test_unlocking_lets_commands_through_and_locking_stops_them(control):
     control.run_until(lambda: abs(control.speed) < 0.01)
 
 
+def test_drive_fault_or_a_silent_bridge_stops_every_input(control):
+    control.reset()
+    control.lock(False)
+    try:
+        for name in ('nav', 'teleop'):
+            control.reset()
+            control.hold(name, 0.2)
+            control.run_until(lambda: control.speed > 0.05)
+            control.faults['drive'] = True
+            control.run_until(lambda: abs(control.speed) < 0.01)
+            control.faults['drive'] = False
+            control.run_until(lambda: control.speed > 0.05)
+            control.faults['drive'] = None
+            control.run_until(lambda: abs(control.speed) < 0.01)
+            control.faults['drive'] = False
+    finally:
+        control.faults['drive'] = False
+
+
+@pytest.mark.parametrize('fault', ['imu', 'gripper', 'sync'])
+def test_imu_gripper_and_sync_faults_stop_autonomy_but_not_teleop(control, fault):
+    control.reset()
+    control.lock(False)
+    control.hold('nav', 0.2)
+    control.run_until(lambda: control.speed > 0.05)
+    try:
+        control.faults[fault] = True
+        control.run_until(lambda: abs(control.speed) < 0.01)
+        control.hold('teleop', 0.15)
+        control.run_until(lambda: control.speed > 0.05)
+        control.release('teleop')
+        control.faults[fault] = None
+        control.run_until(lambda: abs(control.speed) < 0.01)
+    finally:
+        control.faults[fault] = False
+
+
 def test_teleop_overrides_path_following_and_path_following_resumes(control):
     control.reset()
     control.lock(False)
@@ -58,7 +95,7 @@ def test_smoother_holds_the_configured_limits(control):
     control.hold('nav', 2 * top)
     control.run_for(top / accel + 1.0)
     assert max(speed for _, speed in control.output) == pytest.approx(top, abs=0.01)
-    # Measured between 10 % and 90 % of the top speed, which averages out the 25 Hz steps.
+    # Measured between 10 % and 90 % of the top speed, which averages out the smoother's 50 Hz steps.
     assert ramp_rate(control.output, 0.1 * top, 0.9 * top) == pytest.approx(accel, rel=0.15)
     stopping = len(control.output)
     control.hold('nav', 0.0)

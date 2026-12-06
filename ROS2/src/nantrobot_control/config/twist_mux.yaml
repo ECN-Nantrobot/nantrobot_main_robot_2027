@@ -18,3 +18,19 @@
         topic: /control/lock/game_on
         timeout: 0.0
         priority: 100
+      drive_fault:
+        topic: /hardware/fault/drive
+        timeout: 0.5
+        priority: 110
+      imu_fault:
+        topic: /hardware/fault/imu
+        timeout: 0.5
+        priority: 85
+      gripper_fault:
+        topic: /hardware/fault/gripper
+        timeout: 0.5
+        priority: 85
+      sync_fault:
+        topic: /hardware/fault/sync
+        timeout: 0.5
+        priority: 85

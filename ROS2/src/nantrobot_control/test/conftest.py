@@ -1,4 +1,3 @@
-"""Runs the control launch with the collision monitor against a simulated base."""
 from contextlib import contextmanager, ExitStack
 import math
 import os
@@ -23,8 +22,7 @@ from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Bool, String
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
-# Recorded when TEST_BAG_DIR is set.
-TOPICS = r'^/control/(cmd_vel(/.*)?|lock/game_on|local_costmap/.*)$|^/(tf|tf_static|odometry/filtered|objects/points|test/name)$'
+TOPICS = r'^/control/(cmd_vel(/.*)?|lock/game_on|local_costmap/.*)$|^/(tf|tf_static|odometry/filtered|objects/points|test/name|hardware/fault/.*)$'
 
 FOOTPRINT = ((0.21, 0.1225), (0.21, -0.1225), (-0.13, -0.1225), (-0.13, 0.1225))
 
@@ -64,6 +62,11 @@ class Harness:
             for name in ('teleop', 'nav')}
         self.held = {}
         self.lock_publisher = node.create_publisher(Bool, '/control/lock/game_on', 1)
+        self.fault_publishers = {
+            name: node.create_publisher(Bool, '/hardware/fault/' + name, 1)
+            for name in ('drive', 'imu', 'gripper', 'sync')}
+        # Stands in for the hardware bridge: no fault, published every step. None is silence.
+        self.faults = dict.fromkeys(self.fault_publishers, False)
         self.marker = node.create_publisher(String, '/test/name', 10)
         self.points_publisher = node.create_publisher(PointCloud2, '/objects/points', 1)
         self.footprint = node.create_publisher(PolygonStamped, '/control/local_costmap/published_footprint', 1)
@@ -149,6 +152,9 @@ class Harness:
         self.points_publisher.publish(self.points)
         if self.held_lock is not None:
             self.lock_publisher.publish(Bool(data=self.held_lock))
+        for name, fault in self.faults.items():
+            if fault is not None:
+                self.fault_publishers[name].publish(Bool(data=fault))
         for name, speed in self.held.items():
             command = TwistStamped()
             command.header.stamp = stamp
