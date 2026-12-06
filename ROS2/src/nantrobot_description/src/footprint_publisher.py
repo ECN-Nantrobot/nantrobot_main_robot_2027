@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Publish the robot's navigation footprint: one rectangle, longer while carrying a box."""
 
 import math
 from pathlib import Path

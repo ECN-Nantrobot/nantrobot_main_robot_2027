@@ -3,4 +3,4 @@ footprint:
   rear: 0.13
   width: 0.245
 carrying_offset: 0.34
-publish_frequency: 5.0  # Hz
+publish_frequency: 5.0

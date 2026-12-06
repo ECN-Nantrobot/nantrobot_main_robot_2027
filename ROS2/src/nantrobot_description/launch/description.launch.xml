@@ -8,7 +8,6 @@
     <param name="robot_config" value="$(var robot_config)" />
   </node>
 
-  <!-- Records the topics this package reads or writes. See "Recording a run" in the README. -->
   <arg name="record" default="false" />
   <arg name="bag_dir" default="$(env HOME)/bags" />
   <arg name="bag_topics"

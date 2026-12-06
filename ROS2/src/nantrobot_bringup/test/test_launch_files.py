@@ -1,4 +1,3 @@
-"""Every launch file parses, every config loads, and every file a launch names exists."""
 from pathlib import Path
 import re
 

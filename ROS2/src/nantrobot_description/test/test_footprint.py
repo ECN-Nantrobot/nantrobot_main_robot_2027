@@ -1,5 +1,3 @@
-"""Footprint rectangle and the carrying extension."""
-
 import math
 from pathlib import Path
 import sys
