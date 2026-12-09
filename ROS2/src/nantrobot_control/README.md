@@ -46,7 +46,9 @@ ros2 launch nantrobot_control control.launch.xml record:=true
 
 ## Tests
 
-`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, the hardware fault locks, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml`, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
+`test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, the hardware fault locks, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml` in the full pipeline, `DriveOnHeading`, and the monitor stopping for points inside the footprint.
+
+`test/test_velocity_smoother.py` runs the smoother alone with the limits from `config/velocity_smoother.yaml`. Each output is one fixed step along the planned trajectory, so it checks speed, acceleration and jerk exactly from the samples, along with curvature during a turn's start and stop, scaling of commands over the speed limit, the stop after a timeout, and ignored non-finite commands.
 
 `test/test_gripper_mux.py` runs `gripper_mux` with the sources, priorities and lock from `config/gripper_mux.yaml` against a fake bridge. It checks the game lock on strategy goals and suction, teleop bypassing it, the gripper fault stopping and blocking every source, teleop preempting strategy, cancels, and goals the bridge rejects.
 
@@ -63,10 +65,12 @@ Set `TEST_BAG_DIR` to record the run to an MCAP bag, one per package, with each 
 
 | Files | Responsibility |
 | --- | --- |
-| [`launch/control.launch.xml`](launch/control.launch.xml)<br>[`config/behaviors.yaml`](config/behaviors.yaml)<br>[`config/twist_mux.yaml`](config/twist_mux.yaml)<br>[`config/velocity_smoother.yaml`](config/velocity_smoother.yaml) | Behavior server, command mux and velocity smoother. |
+| [`launch/control.launch.xml`](launch/control.launch.xml)<br>[`config/behaviors.yaml`](config/behaviors.yaml)<br>[`config/twist_mux.yaml`](config/twist_mux.yaml) | Behavior server and command mux. |
+| [`include/velocity_smoother.hpp`](include/velocity_smoother.hpp)<br>[`src/velocity_smoother.cpp`](src/velocity_smoother.cpp)<br>[`config/velocity_smoother.yaml`](config/velocity_smoother.yaml) | Jerk-limited velocity smoother. |
 | [`include/gripper_mux.hpp`](include/gripper_mux.hpp)<br>[`src/gripper_mux.cpp`](src/gripper_mux.cpp)<br>[`src/gripper_mux/`](src/gripper_mux/)<br>[`config/gripper_mux.yaml`](config/gripper_mux.yaml) | Gripper command mux: setup and parameters, locks, rotation goals and suction requests. |
 | [`launch/collision_monitor.launch.xml`](launch/collision_monitor.launch.xml)<br>[`config/collision_monitor.yaml`](config/collision_monitor.yaml) | Optional final command filter. `control.launch.xml` starts it when `enable_collision_monitor:=true`. |
 | [`test/test_command_pipeline.py`](test/test_command_pipeline.py)<br>[`test/conftest.py`](test/conftest.py) | Command pipeline tests and the simulated base they run against. |
+| [`test/test_velocity_smoother.py`](test/test_velocity_smoother.py) | Velocity smoother tests. |
 | [`test/test_gripper_mux.py`](test/test_gripper_mux.py) | Gripper mux tests and the fake bridge they run against. |
 | [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 
@@ -106,9 +110,18 @@ The lock has a 0.5 s timeout, so `false` only releases it while it keeps arrivin
 * Cancels, feedback and results pass through. A goal the bridge rejects ends with `FAULT`.
 * A suction request is refused while a lock blocks its source, and is otherwise forwarded as it is.
 
-### [Velocity Smoother](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/velocity_smoother/)
+### Velocity smoother
 
-Nav2's Velocity Smoother limits speed and acceleration at 50 Hz in open loop. It stamps its output with the smoothing time so the bridge sees fresh commands. The limits in `config/velocity_smoother.yaml` are provisional and need tuning on the robot.
+`velocity_smoother` limits speed, acceleration and jerk at 50 Hz in open loop, for every input, path following included. Nav2's smoother limits acceleration only, so acceleration jumps at the start and end of every ramp. No ROS package filters `cmd_vel` with a jerk limit, so this is our own node around [Ruckig](https://github.com/pantor/ruckig).
+
+* Each cycle, Ruckig plans a time-optimal transition from the smoother's own state (the speed and acceleration it last sent, not odometry) to the latest command, and the smoother sends the next step along it. Ruckig replans only when the command or a limit changes.
+* Linear and angular speed are phase synchronized: when the change is along the current command, as when starting from rest, stopping, or changing speed on a constant curve, their ratio stays fixed and the robot keeps its curvature. Otherwise they are time synchronized and reach the command together.
+* A command over a speed limit is scaled on both axes by the same factor, which also keeps the curvature.
+* `max_accel` applies while the speed moves away from zero, `max_decel` while it moves toward zero, including a reversal up to the zero crossing.
+* With no command for `velocity_timeout`, it ramps to zero and then stops publishing, as Nav2's does. Non-finite commands are ignored.
+* Output is stamped with the smoothing time so the bridge sees fresh commands.
+
+The parameters keep Nav2's `[x, y, theta]` layout, with `y` ignored. The limits in `config/velocity_smoother.yaml`, `max_jerk` included, are provisional and need tuning on the robot.
 
 ### [Collision Monitor](https://docs.nav2.org/jazzy/configuration_and_development/configuration_guide/core_servers/collision_monitor/)
 

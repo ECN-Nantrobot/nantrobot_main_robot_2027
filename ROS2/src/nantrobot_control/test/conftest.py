@@ -237,8 +237,11 @@ def control():
         active = set()
         node.create_subscription(
             Status, '/control/bond', lambda status: status.active and active.add(status.id), 10)
+        harness.run_until(lambda: {'behavior_server', 'collision_monitor'} <= active, 40)
+        # The smoother is a plain node, so it has no bond; wait for it on the graph instead.
         harness.run_until(
-            lambda: {'behavior_server', 'velocity_smoother', 'collision_monitor'} <= active, 40)
+            lambda: 'velocity_smoother' in
+            [p.node_name for p in node.get_publishers_info_by_topic('/control/cmd_vel/smoothed')])
         # Graph discovery lags activation, so wait for the monitor to be the only final publisher.
         harness.run_until(
             lambda: [p.node_name for p in node.get_publishers_info_by_topic('/control/cmd_vel')]

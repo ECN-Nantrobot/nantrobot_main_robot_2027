@@ -1,6 +1,6 @@
 /control/behavior_server:
   ros__parameters:
-    cycle_frequency: 10.0
+    cycle_frequency: 50.0
     local_frame: odom
     global_frame: map
     robot_base_frame: base_link

@@ -1,12 +1,10 @@
+# Limits are [x, y, theta], as in Nav2's smoother. y is ignored on a differential drive.
 /control/velocity_smoother:
   ros__parameters:
-    enable_stamped_cmd_vel: true
-    stamp_smoothed_velocity_with_smoothing_time: true
     smoothing_frequency: 50.0
-    feedback: OPEN_LOOP
-    scale_velocities: false
     max_velocity: [1.0, 0.0, 3.0]
     min_velocity: [-1.0, 0.0, -3.0]
-    max_accel: [2.0, 0.0, 8.0]
-    max_decel: [-2.5, 0.0, -10.0]
+    max_accel: [1.6, 0.0, 6.0]
+    max_decel: [-2.0, 0.0, -7.0]
+    max_jerk: [16.0, 0.0, 60.0]
     velocity_timeout: 0.15

@@ -138,7 +138,9 @@ def test_robot_launch_drives_a_path_to_the_serial_port_once_unlocked(tmp_path, m
         active = set()
         node.create_subscription(
             Status, '/control/bond', lambda status: status.active and active.add(status.id), 10)
-        step_until(lambda: {'controller_server', 'velocity_smoother'} <= active, 60)
+        step_until(lambda: 'controller_server' in active, 60)
+        step_until(lambda: 'velocity_smoother' in
+                   [p.node_name for p in node.get_publishers_info_by_topic('/control/cmd_vel')])
         client = ActionClient(node, FollowPath, '/control/follow_path')
         step_until(client.server_is_ready)
         path = RobotPath()

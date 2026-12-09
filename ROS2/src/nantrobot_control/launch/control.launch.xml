@@ -47,7 +47,7 @@
     <param from="$(var gripper_mux_params_file)" />
   </node>
 
-  <node pkg="nav2_velocity_smoother" exec="velocity_smoother"
+  <node pkg="nantrobot_control" exec="velocity_smoother"
     namespace="/control" name="velocity_smoother">
     <param from="$(var smoother_params_file)" />
     <remap from="cmd_vel" to="/control/cmd_vel/raw" />
@@ -57,7 +57,7 @@
   <node pkg="nav2_lifecycle_manager" exec="lifecycle_manager"
     namespace="/control" name="lifecycle_manager_control">
     <param name="autostart" value="$(var autostart)" />
-    <param name="node_names" value="['behavior_server', 'velocity_smoother']" />
+    <param name="node_names" value="['behavior_server']" />
   </node>
 
   <include if="$(var enable_collision_monitor)"
