@@ -10,7 +10,7 @@ mcu_bridge:
     fault_namespace: /hardware/fault
     fault_rate_hz: 10.0
     protocol_version: 0x01
-    serial_port: "/dev/serial0"
+    serial_port: "/dev/ttyAMA0"
     serial_by_id: ""
     baud_rate: 460800
     data_bits: 8

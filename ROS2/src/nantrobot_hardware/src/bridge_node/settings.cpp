@@ -69,7 +69,7 @@ double positive_value(rclcpp::Node &node, const char *name, double fallback) {
 }
 
 std::string serial_device(rclcpp::Node &node) {
-  const auto port = node.declare_parameter<std::string>("serial_port", "/dev/serial0");
+  const auto port = node.declare_parameter<std::string>("serial_port", "/dev/ttyAMA0");
   const auto by_id = node.declare_parameter<std::string>("serial_by_id", "");
   return port.empty() ? by_id : port;
 }

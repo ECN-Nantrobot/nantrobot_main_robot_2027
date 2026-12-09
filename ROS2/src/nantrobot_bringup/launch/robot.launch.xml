@@ -4,14 +4,30 @@
     default="$(find-pkg-share nantrobot_hardware)/config/hardware.yaml" />
   <arg name="use_objects_map" default="true" />
 
-  <include file="$(find-pkg-share nantrobot_hardware)/launch/hardware.launch.xml">
-    <arg name="hardware_params_file" value="$(var hardware_params_file)" />
-  </include>
-  <include file="$(find-pkg-share nantrobot_description)/launch/description.launch.xml" />
-  <include file="$(find-pkg-share nantrobot_control)/launch/control.launch.xml" />
-  <include file="$(find-pkg-share nantrobot_navigation)/launch/navigation.launch.xml">
-    <arg name="use_objects_map" value="$(var use_objects_map)" />
-  </include>
+  <!-- Sets up a new Pi 5 as root, asking for the sudo password if needed. Does nothing once set up, or off a Pi 5. -->
+  <executable output="screen"
+    cmd="bash -c '&quot;$SETUP_PI&quot; --check || sudo &quot;$SETUP_PI&quot; || echo &quot;Pi setup failed. See nantrobot_bringup/README.md#set-up-the-pi&quot; >&amp;2'">
+    <env name="SETUP_PI" value="$(find-pkg-prefix nantrobot_bringup)/lib/nantrobot_bringup/setup_pi.sh" />
+  </executable>
+
+  <!-- This launch records one bag for the whole stack, so the includes don't record.
+       The group stops their record:=false from overriding this launch's own record arg. -->
+  <group>
+    <include file="$(find-pkg-share nantrobot_hardware)/launch/hardware.launch.xml">
+      <arg name="hardware_params_file" value="$(var hardware_params_file)" />
+      <arg name="record" value="false" />
+    </include>
+    <include file="$(find-pkg-share nantrobot_description)/launch/description.launch.xml">
+      <arg name="record" value="false" />
+    </include>
+    <include file="$(find-pkg-share nantrobot_control)/launch/control.launch.xml">
+      <arg name="record" value="false" />
+    </include>
+    <include file="$(find-pkg-share nantrobot_navigation)/launch/navigation.launch.xml">
+      <arg name="use_objects_map" value="$(var use_objects_map)" />
+      <arg name="record" value="false" />
+    </include>
+  </group>
 
   <arg name="record" default="false" />
   <arg name="bag_dir" default="$(env HOME)/bags" />

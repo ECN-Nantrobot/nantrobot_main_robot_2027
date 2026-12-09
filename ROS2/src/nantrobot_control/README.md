@@ -44,18 +44,6 @@ Recording is off by default. Enable it at launch:
 ros2 launch nantrobot_control control.launch.xml record:=true
 ```
 
-It writes an MCAP bag in `~/bags` named `nantrobot_control_<date-time>` (split every 200 MB) with the topics this package reads or writes: the command chain (`/control/cmd_vel/*`), the gripper inputs (`/control/gripper/*`), the behavior actions, the game lock and fault locks, the footprint, `/objects/points` for the collision monitor, and the transforms. Pass `bag_dir:=...` to record elsewhere, or `bag_topics:=...` with a regular expression to record other topics, such as `/odometry/filtered` for comparing commands with the robot's response. `/objects/points` can be large, so drop it from `bag_topics` if the bags grow too fast.
-
-To plot a run, open the bag in [Foxglove](https://foxglove.dev/download) and add a Plot panel. Useful paths:
-
-- `/control/cmd_vel/teleop.twist.linear.x`, `/control/cmd_vel/nav.twist.linear.x`, `/control/cmd_vel/behavior.twist.linear.x`: what each input asked for.
-- `/control/cmd_vel/raw.twist.linear.x`: the mux output, before smoothing.
-- `/control/cmd_vel.twist.linear.x`: the final command.
-- The same paths with `angular.z` for yaw rate.
-- `/control/lock/game_on.data`: the lock.
-- `/hardware/fault/drive.data`, `/hardware/fault/imu.data`, `/hardware/fault/sync.data`: the drive fault locks.
-- `/hardware/fault/gripper.data`: the gripper fault lock.
-
 ## Tests
 
 `test/test_command_pipeline.py` launches control with the collision monitor against a simulated base. It checks the game lock, the hardware fault locks, teleop priority and fallback, the smoother's speed, acceleration and deceleration limits against `config/velocity_smoother.yaml`, `DriveOnHeading`, and the monitor stopping for points inside the footprint.

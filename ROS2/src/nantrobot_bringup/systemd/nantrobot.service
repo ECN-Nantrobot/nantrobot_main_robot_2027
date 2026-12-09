@@ -9,7 +9,7 @@ Environment=WORKSPACE=/home/nantrobot/nantrobot_ws
 Environment=ROS_LOG_DIR=/var/tmp/nantrobot_ros_logs
 Environment=BAG_DIR=/home/nantrobot/bags
 Environment=BAG_MAX_MB=5000
-ExecStartPre=-/bin/bash -c '"$WORKSPACE/install/nantrobot_bringup/lib/nantrobot_bringup/prune_bags.sh"'
+ExecStartPre=-+/bin/bash -c '"$WORKSPACE/install/nantrobot_bringup/lib/nantrobot_bringup/prune_bags.sh"'
 ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source "$WORKSPACE/install/setup.bash" && exec ros2 launch nantrobot_bringup robot.launch.xml'
 KillSignal=SIGINT
 TimeoutStopSec=15

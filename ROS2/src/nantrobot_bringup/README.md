@@ -47,40 +47,34 @@ The gripper bindings fire once per press, through `/control/gripper/teleop/*`. A
 
 ### Set up the Pi
 
-The MCU link runs on the Pi's GPIO UART (pins 8 and 10). Run this once on each Pi, then reboot:
+The robot runs on a Raspberry Pi 5, and the MCU link runs on its UART0 (GPIO 14/15, pins 8 and 10) as `/dev/ttyAMA0`. `robot.launch.xml` sets up a new Pi itself: build the workspace as the robot's user and launch. Setting up needs root, so `sudo` asks for your password once, unless the user has passwordless `sudo`.
 
-```sh
-sudo install/nantrobot_bringup/lib/nantrobot_bringup/setup_pi.sh
-sudo reboot
-```
+At each start the launch runs [`scripts/setup_pi.sh`](scripts/setup_pi.sh) `--check`, which needs no root. It checks the running system: `/dev/ttyAMA0` exists, the kernel's command line (`/proc/cmdline`) has no console on it, and the service is installed. It also passes on anything that isn't a Pi 5. Only when it fails does the launch run the script with `sudo`:
 
-[`scripts/setup_pi.sh`](scripts/setup_pi.sh) edits `/boot/firmware/config.txt` and `cmdline.txt`, keeping a `.nantrobot.bak` copy of each:
+* It enables UART0 in `/boot/firmware/config.txt`, removes the serial console from `cmdline.txt` (keeping a `.nantrobot.bak` copy of each), and adds the workspace's owner to `dialout`. Without the console, systemd starts no serial login on the UART.
+* If `/etc/systemd/system/nantrobot.service` doesn't exist, it installs the [service](#start-at-boot) with `User` set to the workspace's owner and `WORKSPACE` set to the workspace, and enables it. The service starts at the next boot. An existing service is left alone, so to install a newer one, delete it and launch again.
+* If it changed the boot files, it reboots the Pi, because the firmware reads them only at power-on. After the reboot the service starts the robot.
 
-* **Pi 3 and 4:** it enables the UART and moves Bluetooth off the full UART, so that `/dev/serial0` is the PL011 and not the mini-UART, whose baud rate follows the CPU clock.
-* **Pi 5:** it enables UART0 on GPIO 14/15 as `/dev/ttyAMA0`.
-* **On both:** it removes the serial console from the kernel command line, disables serial logins on the UART, and adds the user to `dialout`.
-
-It prints the `serial_port` to set in [`hardware.yaml`](../nantrobot_hardware/config/hardware.yaml) (`/dev/serial0` on a Pi 4, `/dev/ttyAMA0` on a Pi 5). Running it again changes nothing. It is a script rather than a launch because it needs root and a reboot, once.
+If the Pi booted with the new boot files and the UART still isn't set up, the script finds nothing to change, so it doesn't reboot again: it prints an error and the robot starts anyway. If the setup fails, the launch prints `Pi setup failed` and starts the rest of the robot.
 
 ### Start at boot
 
-Install the service on the robot, after editing `User` and `WORKSPACE` in it:
+The [Pi setup](#set-up-the-pi) installs and enables the service. To follow and restart it:
 
 ```sh
-sudo cp install/nantrobot_bringup/share/nantrobot_bringup/systemd/nantrobot.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now nantrobot
 journalctl -u nantrobot -f
 sudo systemctl restart nantrobot
 ```
 
-The service runs `robot.launch.xml` with its defaults and restarts it after a crash. To change arguments, edit the `ExecStart` line.
+The service runs `robot.launch.xml` with its defaults and restarts it after a crash. To change arguments, edit the `ExecStart` line in `/etc/systemd/system/nantrobot.service`. Don't launch the robot by hand while the service runs it.
 
-Before each start the service runs [`scripts/prune_bags.sh`](scripts/prune_bags.sh), which deletes the oldest bags in `BAG_DIR` until the folder is under `BAG_MAX_MB` (5000 by default; both are set in the service). It only removes folders that contain a bag (`metadata.yaml` or an `.mcap` file), runs before the new bag exists, and a failure doesn't stop the robot from starting. Run it by hand with `BAG_MAX_MB=1000 install/nantrobot_bringup/lib/nantrobot_bringup/prune_bags.sh`.
+Before each start the service runs [`scripts/prune_bags.sh`](scripts/prune_bags.sh) as root (the `+` on `ExecStartPre`). It deletes the oldest bags in `BAG_DIR` until the folder is under `BAG_MAX_MB` (5000 by default; both are set in the service). It only removes folders that contain a bag (`metadata.yaml` or an `.mcap` file), runs before the new bag exists, and a failure doesn't stop the robot from starting. Run it by hand with `BAG_MAX_MB=1000 install/nantrobot_bringup/lib/nantrobot_bringup/prune_bags.sh`.
+
+The scripts sit in the workspace, which the service's `User` can edit, so that user can get root through them. Keep the workspace owned by the robot's own account.
 
 ## Tests
 
-`test_launch_files.py` checks that every launch file parses, every config loads, and every file a launch names exists. `test_setup_pi.py` runs the Pi setup against fake boot files for a Pi 4 and a Pi 5. `test_robot.py` starts `robot.launch.xml` against a simulated MCU, checks that the robot does not move while locked, then releases the lock and checks that a path reaches the serial port.
+`test_launch_files.py` checks that every launch file parses, every config loads, and every file a launch names exists. `test_setup_pi.py` runs the Pi setup against fake boot files and a fake systemd folder: the first run, the run after the reboot, an installed service, `--check`, and a machine that isn't a Pi 5. `test_prune_bags.py` checks that pruning deletes the oldest bags and nothing else. `test_robot.py` starts `robot.launch.xml` against a simulated MCU, checks that the robot does not move while locked, then releases the lock and checks that a path reaches the serial port.
 
 ```sh
 colcon build --packages-up-to nantrobot_bringup --cmake-args -DBUILD_TESTING=ON
@@ -95,10 +89,9 @@ Set `TEST_BAG_DIR` to record the robot test to an MCAP bag. For example, `TEST_B
 
 | Files | Responsibility |
 | --- | --- |
-| [`launch/robot.launch.xml`](launch/robot.launch.xml) | Hardware, description, navigation and control. |
+| [`launch/robot.launch.xml`](launch/robot.launch.xml)<br>[`scripts/setup_pi.sh`](scripts/setup_pi.sh) | Hardware, description, navigation and control, and recording. Sets up a new Pi 5 and installs the service. |
 | [`launch/teleop.launch.xml`](launch/teleop.launch.xml)<br>[`config/teleop.yaml`](config/teleop.yaml) | Gamepad bring-up, publishing `/control/cmd_vel/teleop` and calling `/control/gripper/teleop/*`. |
-| [`scripts/setup_pi.sh`](scripts/setup_pi.sh) | One-time Pi setup for the MCU UART. |
-| [`systemd/nantrobot.service`](systemd/nantrobot.service)<br>[`scripts/prune_bags.sh`](scripts/prune_bags.sh) | Starts `robot.launch.xml` at boot, and prunes old bags before it starts. |
+| [`systemd/nantrobot.service`](systemd/nantrobot.service)<br>[`scripts/prune_bags.sh`](scripts/prune_bags.sh) | Starts `robot.launch.xml` at boot, after pruning old bags as root. |
 | [`test/`](test/) | Launch file checks and the whole-robot test. |
 | [`CMakeLists.txt`](CMakeLists.txt)<br>[`package.xml`](package.xml) | Build and test targets, installation rules, and package dependencies. |
 

@@ -14,7 +14,7 @@ source install/setup.bash
 
 Set the MCU's port in [`config/hardware.yaml`](config/hardware.yaml):
 
-* `serial_port`: the GPIO UART that carries the link, for example `/dev/serial0`.
+* `serial_port`: the GPIO UART that carries the link, `/dev/ttyAMA0` (UART0 on GPIO 14/15 of a Pi 5).
 * `serial_by_id`: the MCU's USB device, `/dev/serial/by-id/...`. The link uses it when `serial_port` is empty.
 
 ```sh
