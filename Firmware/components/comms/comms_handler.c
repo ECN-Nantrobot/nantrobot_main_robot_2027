@@ -28,7 +28,7 @@ static bool builder_append(SubID id, const void* data, uint8_t data_len) {
 
 void comm_builder_reset(void) { s_buf_len = 0; }
 
-void comm_builder_add_imu(void) {
+void comm_builder_add_imu(void) {    // Currently, all builder functions ignore whether the buffer is full or not, may pose a problem, but most likely will not
     imu_state_t imu;
     robot_state_get_imu(&imu);
     SubImu d = { imu.accel_x, imu.accel_y, imu.accel_z,
@@ -47,7 +47,7 @@ void comm_builder_add_odom(void) {
     motor_state_t motor;
     robot_state_get_motor(&motor);
     SubOdom d = { motor.x,         motor.y,         motor.theta,
-                  motor.linear_ms, motor.angular_rs, 0.0f };
+                  motor.linear_ms, 0.0f, motor.angular_rs};
     builder_append(ODOM, &d, sizeof(d));
 }
 

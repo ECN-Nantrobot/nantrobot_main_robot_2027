@@ -58,9 +58,9 @@ void robot_state_set_target_vel(float left_ms, float right_ms) {
     unlock();
 }
 
-void robot_state_set_cmd_vel(float vx, float vy, float vw) {
+void robot_state_set_cmd_vel(float vx, float vy, float vw) { // perharps add a statement that ensures the obtained velocity doesn't exceed motor limits
     xSemaphoreTake(s_mutex, portMAX_DELAY);
-    s_state.cmd_vel_x = vx;
+    s_state.cmd_vel_x = vx;  
     s_state.cmd_vel_y = vy;
     s_state.cmd_vel_w = vw;
     s_state.cmd_fresh  = true;

@@ -22,7 +22,7 @@ typedef struct {
     float accel_x;    // m/s²
     float accel_y;
     float accel_z;
-    float gyro_x;     // deg/s
+    float gyro_x;     // rad/s
     float gyro_y;
     float gyro_z;
     bool  valid;
