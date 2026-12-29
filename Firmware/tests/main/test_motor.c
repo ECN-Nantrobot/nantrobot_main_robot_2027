@@ -7,6 +7,7 @@
 
 #include "unity.h"
 #include "motor.h"
+#include "test_motors.h"
 #include "board.h"
 #include "driver/gpio.h"
 #include "freertos/FreeRTOS.h"
@@ -41,7 +42,7 @@ static motor_config_t left_config(void)
 }
 
 // Each motor is created the first time a test needs it.
-static motor_handle_t get_right_motor(void)
+motor_handle_t get_right_motor(void)
 {
     static motor_handle_t motor = NULL;
     if (motor == NULL) {
@@ -52,7 +53,7 @@ static motor_handle_t get_right_motor(void)
     return motor;
 }
 
-static motor_handle_t get_left_motor(void)
+motor_handle_t get_left_motor(void)
 {
     static motor_handle_t motor = NULL;
     if (motor == NULL) {
