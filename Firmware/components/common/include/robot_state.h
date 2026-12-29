@@ -9,13 +9,6 @@
 //  Never read/write the struct directly from tasks.
 // =============================================================
 
-// ── ToF distances ────────────────────────────────────────────
-typedef struct {
-    uint16_t left_mm;
-    uint16_t back_mm;
-    uint16_t right_mm;
-    bool     valid;
-} tof_state_t;
 
 // ── IMU data ─────────────────────────────────────────────────
 typedef struct {
@@ -34,40 +27,46 @@ typedef struct {
     bool  valid;
 } battery_state_t;
 
-// ── Motor / Odometry ─────────────────────────────────────────
+// ── Motor ─────────────────────────────────────────
 typedef struct {
-    // Commanded target velocities (set by comms task from cmd_vel)
-    float target_left_ms;    // m/s, signed
-    float target_right_ms;
+    float measured_left_position;     // rad
+    float measured_right_position;    // rad
+    float measured_left_velocity;       // rad/s
+    float measured_right_velocity;      // rad/s
+    uint32_t last_applied_cmd_sequence;
 
-    // Measured velocities (set by motor task from encoder)
-    float measured_left_ms;
-    float measured_right_ms;
+    bool is_enabled;
+    bool command_timeout;       // TODO: Implement the logic that sets this variable when there are no fresh commands
 
-    // Odometry pose (set by motor task)
-    float x;           // meters
-    float y;           // meters
-    float theta;       // radians
-
-    // Odometry velocity (for publishing)
-    float linear_ms;   // m/s
-    float angular_rs;  // rad/s
 } motor_state_t;
+
+// ── Gripper ─────────────────────────────────────────
+typedef struct {
+    // desired
+    float rotation_des;
+    uint8_t suction_des;
+
+    // measured
+    float rotation;          // measured rotation (rad)
+    uint8_t suction_state;   // state of suction cups. Each bit corresponds to a cup: 1 if vacuum sensor detects an object and 0 otherwise
+    uint32_t last_applied_cmd_sequence;     // Sequence of the last applied gripper command.
+    uint8_t status;         // flags
+    bool is_enabled;
+} gripper_state_t;
 
 // ── Full robot state ─────────────────────────────────────────
 typedef struct {
-    tof_state_t     tof;
     imu_state_t     imu;
     battery_state_t battery;
     motor_state_t   motor;
     int64_t         timestamp_us;
 
-    // Written by comms task, read by motor task
-    float   cmd_vel_x;
-    float   cmd_vel_y;
-    float   cmd_vel_w;
+    // Commands received from comms, will be read by motor and gripper tasks
+    float   cmd_vel_left;
+    float   cmd_vel_right;
     bool    cmd_fresh;
-    bool    estop;
+    bool    enable_drive;
+    bool    enable_gripper;
 } robot_state_t;
 
 // ── Public API ───────────────────────────────────────────────
@@ -78,24 +77,18 @@ extern "C" {
 void robot_state_init(void);
 
 // Setters — each locks the mutex internally
-void robot_state_set_tof(const tof_state_t* tof);
 void robot_state_set_imu(const imu_state_t* imu);
 void robot_state_set_battery(const battery_state_t* battery);
 void robot_state_set_motor(const motor_state_t* motor);
-void robot_state_set_target_vel(float left_ms, float right_ms);
-void robot_state_set_cmd_vel(float vx, float vy, float vw);
-void robot_state_set_estop(bool val);
+void robot_state_set_cmd_vel(float left_velocity, float right_velocity, uint32_t sequence, uint8_t drive_flags);
 
 // Getters — each locks the mutex internally
 void robot_state_get(robot_state_t* out);
-void robot_state_get_tof(tof_state_t* out);
 void robot_state_get_imu(imu_state_t* out);
 void robot_state_get_battery(battery_state_t* out);
 void robot_state_get_motor(motor_state_t* out);
-void robot_state_get_target_vel(float* left_ms, float* right_ms);
-void robot_state_get_cmd_vel(float* vx, float* vy, float* vw);
+void robot_state_get_cmd_vel(float* left_velocity, float* right_velocity);
 bool robot_state_get_cmd_fresh(void);
-bool robot_state_get_estop(void);
 
 #ifdef __cplusplus
 }

@@ -22,11 +22,10 @@
 
 // ── UART to Raspberry Pi ──────────────────────────────────────
 #define COMM_UART_PORT            UART_NUM_1
-#define COMM_UART_RX_PIN          19
+#define COMM_UART_RX_PIN          18
 #define COMM_UART_TX_PIN          20
 #define COMM_UART_BAUD            460800       // match RPi side
 #define COMM_UART_BUF_SIZE        1024
-#define COMM_TELEMETRY_PERIOD_MS  20           // 50 Hz
 
 // ── Robot Geometry ────────────────────────────────────────────
 

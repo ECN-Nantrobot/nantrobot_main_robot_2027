@@ -24,12 +24,6 @@ void robot_state_init(void) {
 }
 
 // ── Setters ──────────────────────────────────────────────────
-void robot_state_set_tof(const tof_state_t* tof) {
-    lock();
-    s_state.tof = *tof;
-    s_state.timestamp_us = esp_timer_get_time();
-    unlock();
-}
 
 void robot_state_set_imu(const imu_state_t* imu) {
     lock();
@@ -51,38 +45,26 @@ void robot_state_set_motor(const motor_state_t* motor) {
     unlock();
 }
 
-void robot_state_set_target_vel(float left_ms, float right_ms) {
+void robot_state_set_cmd_vel(float left_velocity, float right_velocity, uint32_t sequence, uint8_t drive_flags) { // perhaps add a statement that ensures the obtained velocity doesn't exceed motor limits
     lock();
-    s_state.motor.target_left_ms  = left_ms;
-    s_state.motor.target_right_ms = right_ms;
+    s_state.cmd_vel_left = left_velocity;  
+    s_state.cmd_vel_right = right_velocity;
+
+    s_state.motor.last_applied_cmd_sequence = sequence;
+
+    // To extract the first flag bit
+    bool enable = (drive_flags >> 0) & 1;
+    s_state.enable_drive = enable;
+
+    s_state.cmd_fresh  = true;
     unlock();
 }
 
-void robot_state_set_cmd_vel(float vx, float vy, float vw) { // perharps add a statement that ensures the obtained velocity doesn't exceed motor limits
-    xSemaphoreTake(s_mutex, portMAX_DELAY);
-    s_state.cmd_vel_x = vx;  
-    s_state.cmd_vel_y = vy;
-    s_state.cmd_vel_w = vw;
-    s_state.cmd_fresh  = true;
-    xSemaphoreGive(s_mutex);
-}
-
-void robot_state_set_estop(bool val) {
-    xSemaphoreTake(s_mutex, portMAX_DELAY);
-    s_state.estop = val;
-    xSemaphoreGive(s_mutex);
-}
 
 // ── Getters ──────────────────────────────────────────────────
 void robot_state_get(robot_state_t* out) {
     lock();
     *out = s_state;
-    unlock();
-}
-
-void robot_state_get_tof(tof_state_t* out) {
-    lock();
-    *out = s_state.tof;
     unlock();
 }
 
@@ -104,18 +86,10 @@ void robot_state_get_motor(motor_state_t* out) {
     unlock();
 }
 
-void robot_state_get_target_vel(float* left_ms, float* right_ms) {
+void robot_state_get_cmd_vel(float* left_velocity, float* right_velocity) {
     lock();
-    *left_ms  = s_state.motor.target_left_ms;
-    *right_ms = s_state.motor.target_right_ms;
-    unlock();
-}
-
-void robot_state_get_cmd_vel(float* vx, float* vy, float* vw) {
-    lock();
-    *vx = s_state.cmd_vel_x;
-    *vy = s_state.cmd_vel_y;
-    *vw = s_state.cmd_vel_w;
+    *left_velocity = s_state.cmd_vel_left;
+    *right_velocity = s_state.cmd_vel_right;
     unlock();
 }
 
@@ -123,13 +97,6 @@ bool robot_state_get_cmd_fresh(void) {
     lock();
     bool val = s_state.cmd_fresh;
     s_state.cmd_fresh = false;   // clear on read
-    unlock();
-    return val;
-}
-
-bool robot_state_get_estop(void) {
-    lock();
-    bool val = s_state.estop;
     unlock();
     return val;
 }
