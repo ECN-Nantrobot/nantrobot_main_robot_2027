@@ -2,8 +2,9 @@
 //
 // No wiring needed: the PCNT inside the motor counts the pulses on the STEP pin,
 //
-// There is no motor_del() yet, so each motor is created once and reused.
-// The ESP32 has 3 MCPWM timers per group, which is enough for these tests.
+// The right and left motors are created once and reused. They take 2 of the
+// 3 MCPWM timers of the group: tests that need a fresh motor use the third one
+// and must delete that motor before they end.
 
 #include "unity.h"
 #include "motor.h"
@@ -144,6 +145,7 @@ TEST_CASE("motor functions reject a NULL handle", "[motor]")
 {
     int32_t position = 0;
 
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, motor_del(NULL));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, motor_set_speed(NULL, 1000));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, motor_get_position(NULL, &position));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, motor_get_position(get_right_motor(), NULL));
@@ -238,4 +240,49 @@ TEST_CASE("inverted motor position has the same sign as its speed", "[motor][inv
     run_and_check(motor, -1000, 3000);  // -3000 steps
 
     stop_and_settle(motor);
+}
+
+// ---------------------------------------------------------------------------
+// Creation and deletion, on two pins the robot does not use
+// ---------------------------------------------------------------------------
+
+static motor_config_t spare_config(void)
+{
+    motor_config_t cfg = right_config();
+    cfg.step_gpio = GPIO_NUM_25;
+    cfg.dir_gpio = GPIO_NUM_26;
+    return cfg;
+}
+
+// The robot must not move at power-up.
+TEST_CASE("a new motor does not move until a speed is set", "[motor]")
+{
+    motor_config_t cfg = spare_config();
+    motor_handle_t motor = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, motor_new(&cfg, &motor));
+
+    int32_t start = read_position(motor);
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    TEST_ASSERT_EQUAL_INT32(start, read_position(motor));
+
+    run_and_check(motor, 1000, 1000);
+
+    stop_and_settle(motor);
+    TEST_ASSERT_EQUAL(ESP_OK, motor_del(motor));
+}
+
+// Only one MCPWM timer may be left here, so the second motor_new() fails
+// if motor_del() forgets to give its timer back.
+TEST_CASE("motor_del frees the hardware, even while running", "[motor]")
+{
+    get_right_motor();
+    get_left_motor();
+
+    for (int i = 0; i < 5; i++) {
+        motor_config_t cfg = spare_config();
+        motor_handle_t motor = NULL;
+        TEST_ASSERT_EQUAL(ESP_OK, motor_new(&cfg, &motor));
+        run_and_check(motor, 1000, 200);
+        TEST_ASSERT_EQUAL(ESP_OK, motor_del(motor));
+    }
 }
