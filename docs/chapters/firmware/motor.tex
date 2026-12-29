@@ -6,10 +6,10 @@ The robot moves on two stepper motors. A stepper does not turn on its own when i
 The \code{motor} component of the ESP32 firmware does exactly this, and nothing more. It knows about pins, pulses and step counts, but it does not know the size of the wheels or how the robot should move: those questions belong to a higher layer. Keeping it this simple means the same component can drive the left wheel, the right wheel, and later any other stepper on the robot.
 
 \subsection{What has been done}
-The component is now complete for its first version. It can create a motor, make it turn at any speed in either direction, stop it, and report how far it has turned.
+The component is now complete for its first version. It can create a motor, make it turn at any speed in either direction, stop it, report how far it has turned, and delete it.
 
 \begin{itemize}
-  \item The \textbf{public interface} is written in \code{motor.h}: how the rest of the firmware describes a motor, creates one, sets its speed and reads its position.
+  \item The \textbf{public interface} is written in \code{motor.h}: how the rest of the firmware describes a motor, creates one, sets its speed, reads its position and deletes it.
   \item \textbf{Pulse generation} is done entirely in hardware by the ESP32's motor control PWM peripheral (MCPWM). Once a speed is set, the processor does no work at all to keep the pulses going.
   \item \textbf{Position counting} is also done in hardware, by the pulse counter peripheral (PCNT), which counts the very pulses the motor is sent.
   \item \textbf{Speed control} turns a signed speed into a direction and a pulse rate, with a minimum and a maximum speed.
@@ -23,11 +23,12 @@ The component is now complete for its first version. It can create a motor, make
 \toprule
 \textbf{Part} & \textbf{Status} & \textbf{Notes} \\
 \midrule
-Public interface & \done & description of a motor, motor handle, three functions \\
+Public interface & \done & description of a motor, motor handle, four functions \\
 Creating a motor & \done & input checks, hardware set-up, clean-up on failure \\
 Setting the speed & \done & direction, minimum and maximum speed, stop \\
 Reading the position & \done & hardware counter, no overflow \\
-Automatic tests & \done & 11 tests, all passing on the ESP32 \\
+Deleting a motor & \done & stops it and gives its hardware back \\
+Automatic tests & \done & 13 tests, all passing on the ESP32 \\
 Test with real motors & \todo & planned once the drivers are wired \\
 Maximum speed & \open & 40\,000 microsteps/s is a placeholder until the driver's limit is measured \\
 \bottomrule
@@ -37,7 +38,7 @@ Maximum speed & \open & 40\,000 microsteps/s is a placeholder until the driver's
 \subsection{The public API}
 The public API is everything another part of the firmware is allowed to see and use: the contents of \code{motor.h}. Everything else stays private inside \code{motor.c}. This separation matters because it lets the inside of the component change (for example, how pulses are generated) without breaking the code that uses it.
 
-The API is made of three ideas: a \emph{description} of a motor, a \emph{handle} that represents one motor once it exists, and three \emph{functions}.
+The API is made of three ideas: a \emph{description} of a motor, a \emph{handle} that represents one motor once it exists, and four \emph{functions}.
 
 \subsubsection{Describing a motor}
 Before a motor can be created, the caller fills in a small description of it, called the motor configuration. It answers five questions:
@@ -63,22 +64,23 @@ Once a motor has been created, the rest of the firmware refers to it through a \
 
 The important property of the handle is that it is \emph{opaque}: the caller can keep it and pass it around, but cannot look inside it. What the motor stores internally (a copy of its configuration, the hardware resources it uses, and whether it is currently running) is visible only to the motor component itself. This prevents other parts of the firmware from changing the motor's state behind its back, and it is the same pattern Espressif uses for its own drivers, so it will feel familiar to anyone who has used ESP-IDF.
 
-\subsubsection{The three functions}
-All three functions follow the same convention as the rest of ESP-IDF: they return an error code that says whether the call succeeded, and any result is written into a variable that the caller provides. The caller can therefore always check for errors, and the firmware stops with a clear message if something goes wrong.
+\subsubsection{The four functions}
+All four functions follow the same convention as the rest of ESP-IDF: they return an error code that says whether the call succeeded, and any result is written into a variable that the caller provides. The caller can therefore always check for errors, and the firmware stops with a clear message if something goes wrong.
 
 \begin{center}
 \begin{tabularx}{\linewidth}{@{}l X@{}}
 \toprule
 \textbf{Function} & \textbf{Role} \\
 \midrule
-\code{motor\_new} & Creates a motor from a configuration, sets up its hardware and gives back its handle. It keeps its own copy of the configuration, so the caller's description can be discarded afterwards. \\
+\code{motor\_new} & Creates a motor from a configuration, sets up its hardware and gives back its handle. It keeps its own copy of the configuration, so the caller's description can be discarded afterwards. The motor stands still until it is given a speed, so the robot does not move at power-up. \\
 \code{motor\_set\_speed} & Sets how fast the motor turns, in microsteps per second. The sign carries the direction: positive is forward, negative is backward, and zero stops the motor. \\
 \code{motor\_get\_position} & Reports how far the motor has turned since it was created, in microsteps. It goes up when the motor moves forward and down when it moves backward, on both wheels. \\
+\code{motor\_del} & Stops the motor and gives back the hardware it used. The handle must not be used afterwards. \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-Speeds and positions are expressed in microsteps on purpose. The motor component works at the level of the hardware; converting to metres per second, or to the robot's forward speed and turning rate, will be the job of the drive control layer above it. The position is stored as a 32-bit signed number, which at 3200 microsteps per wheel turn covers several hundred thousand turns, far more than a match will ever need.
+Speeds and positions are expressed in microsteps on purpose. The motor component works at the level of the hardware; converting to metres per second, or to the robot's forward speed and turning rate, is the job of the drive control component above it (section~\ref{sec:drive-control}). The position is stored as a 32-bit signed number, which at 3200 microsteps per wheel turn covers several hundred thousand turns, far more than a match will ever need.
 
 \subsection{How the pulses are generated}
 The pulses are produced by the MCPWM peripheral, which is built for exactly this kind of job. It is made of four small blocks, chained together, and each motor gets its own chain:
@@ -124,7 +126,7 @@ This inversion also has to reach the position counter. The counter reads the phy
 \subsection{Errors and clean-up}
 Creating a motor reserves several pieces of hardware: a timer, an operator, a comparator, a generator, a pulse counter and its channel. If any step fails halfway, the pieces already reserved must be given back, otherwise they stay locked until the next reboot.
 
-\code{motor\_new} handles this with a single clean-up section at the end of the function. When a step fails, the function logs the reason and jumps there. The clean-up section then releases everything that was successfully created, in the reverse order of creation, and frees the memory. It knows what to release because every resource starts out empty and is only filled in once it exists; two extra markers record whether the timer and the counter have been switched on, since a running resource must be switched off before it can be released. This is the same pattern Espressif uses in its own drivers.
+\code{motor\_new} handles this with a single clean-up function, which \code{motor\_del} uses too. When a step fails, \code{motor\_new} logs the reason and jumps to the end, where it calls the clean-up. This releases everything that was successfully created, in the reverse order of creation, and frees the memory. It knows what to release because every resource starts out empty and is only filled in once it exists; two extra markers record whether the timer and the counter have been switched on, since a running resource must be switched off before it can be released. This is the same pattern Espressif uses in its own drivers.
 
 Before any hardware is touched, \code{motor\_new} also checks the configuration itself. It refuses a missing configuration, zero steps per revolution, a microstepping value outside the list, and pins that cannot act as outputs (on the ESP32, pins 34 to 39 are inputs only). Each refusal is reported in the log with the reason, for example ``invalid microstep 3'', instead of a bare error code. The motor is handed back to the caller only at the very end, so the caller either receives a complete, working motor or nothing at all.
 
@@ -143,6 +145,8 @@ Forward, backward, stop & At 1000 microsteps/s for 5 seconds the position rises 
 No overflow & At 10\,000 microsteps/s for 10 seconds the position rises by about 100\,000, three times the hardware counter's limit, without wrapping. \\
 Minimum speed & A speed below the minimum, in either direction, stops the motor. \\
 Maximum speed & Asking for 100\,000 microsteps/s gives 40\,000. \\
+No movement at creation & A new motor does not move until a speed is set. \\
+Deletion & A motor can be created and deleted several times in a row, even while it is running, without using up the hardware. \\
 Mirrored motor & The left motor drives DIR the opposite way to the right one, and its position still rises when its speed is positive. \\
 \bottomrule
 \end{tabularx}

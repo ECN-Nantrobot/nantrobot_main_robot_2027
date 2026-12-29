@@ -200,3 +200,22 @@ TEST_CASE("robot stops when the enable flag is cleared", "[drive]")
     TEST_ASSERT_FALSE(read_feedback().command_timeout);
     drive_control_deinit();
 }
+
+TEST_CASE("wheel positions match the motor steps, in radians", "[drive]")
+{
+    start_drive();
+    drive_feedback_t before = read_feedback();
+    int32_t steps_before, steps_after;
+    TEST_ASSERT_EQUAL(ESP_OK, motor_get_position(get_left_motor(), &steps_before));
+
+    drive_for(0.3f, 0, true, 1000);
+    drive_for(0, 0, true, 600);             // stop, so that both readings agree
+    TEST_ASSERT_EQUAL(ESP_OK, motor_get_position(get_left_motor(), &steps_after));
+
+    // One wheel turn is 3200 steps, or 2 pi radians.
+    float expected = (steps_after - steps_before) * 6.2832f / 3200;
+    float moved = read_feedback().left_wheel_position_rad - before.left_wheel_position_rad;
+    TEST_ASSERT_TRUE(moved > 2);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, expected, moved);
+    drive_control_deinit();
+}
