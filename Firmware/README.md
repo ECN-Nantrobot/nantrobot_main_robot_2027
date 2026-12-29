@@ -17,7 +17,7 @@ Firmware/
 │   ├── board/            pin map (all GPIO numbers live here)
 │   ├── motor/            stepper driver: STEP pulses (MCPWM), DIR, position (PCNT)
 │   ├── encoder/          quadrature encoders (PCNT)
-│   ├── drive_control/    speed PID, kinematics, command watchdog
+│   ├── drive_control/    speed ramps, kinematics, command watchdog
 │   ├── imu/
 │   ├── battery/
 │   ├── comms/            serial link, framing, message packing
@@ -61,4 +61,4 @@ Test files live in `tests/main/`, one per component (`test_motor.c`, ...), and m
 
 | Task | Period | Priority | Core | Stack |
 |---|---|---|---|---|
-| | | | | |
+| `drive_control` | 10 ms | 10 | 1 | 4096 |

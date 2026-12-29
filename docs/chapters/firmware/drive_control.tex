@@ -1,0 +1,111 @@
+\section{Drive control component}\label{sec:drive-control}
+
+\subsection{Purpose}
+The Raspberry Pi decides where the robot goes, and sends the ESP32 two numbers: how fast to move forward, and how fast to turn. The \code{drive\_control} component turns these into the speed of each wheel, and reports back how far each wheel has turned.
+
+It sits just above the \code{motor} component (section~\ref{sec:motor}). The motor component knows about steps; drive control knows the size of the wheels and the distance between them, and works in metres and radians.
+
+\subsection{What has been done}
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Part} & \textbf{Status} & \textbf{Notes} \\
+\midrule
+Speed commands & \done & forward speed and turning rate, with limits \\
+Speed ramps & \done & the robot never starts or stops abruptly \\
+Command watchdog & \done & the robot stops when commands stop arriving \\
+Wheel measurements & \done & position in radians and speed of each wheel \\
+Link with \code{comms} & \todo & the serial code does not call drive control yet \\
+Wheel radius, track width & \open & placeholders (35\,mm and 200\,mm), to be measured on the robot \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{warnbox}[Placeholder dimensions]
+Until the wheel radius and the track width in \code{main.c} are measured, the robot does not move at the speed it is asked for. The wheel angles and wheel speeds it reports, in radians, do not depend on them.
+\end{warnbox}
+
+\subsection{The public API}
+There is only one drive base, so there is no handle. The component is set up once with the two motors, the robot's dimensions and its limits.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Function} & \textbf{Role} \\
+\midrule
+\code{drive\_control\_init} & Checks the configuration and stops the motors. \\
+\code{drive\_control\_start} & Starts the control task. From then on, only this task may use the two motors. \\
+\code{drive\_control\_set\_command} & Gives a new command, which replaces the previous one. \\
+\code{drive\_control\_get\_feedback} & Reads the latest measurements. \\
+\code{drive\_control\_deinit} & Stops everything. Used by the tests. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Any task can give a command or read the feedback at any time. Commands and measurements go through queues that hold a single value: a new value replaces the old one, so the reader always gets the latest and nobody waits.
+
+\subsection{The control loop}
+A FreeRTOS task runs 100 times per second. Each time, it does the following:
+
+\begin{enumerate}
+  \item \textbf{Takes the newest command}, and checks its age. After 100\,ms without a new one, the target speed becomes zero until commands arrive again.
+  \item \textbf{Limits the command} to the maximum speeds, 1\,m/s and 3\,rad/s.
+  \item \textbf{Ramps the speed} towards the target, by at most 2.5\,m/s$^2$ and 8\,rad/s$^2$. A sudden stop would make the wheels skid, and the wheel angles would then no longer match how the robot moved.
+  \item \textbf{Sets the two wheels.} To turn left, the right wheel goes faster than the left one. For a forward speed $v$, a turning rate $\omega$ and a track width $L$:
+  \[ v_\text{left} = v - \frac{\omega L}{2} \qquad v_\text{right} = v + \frac{\omega L}{2} \]
+  \item \textbf{Measures the wheels}: the angle and the speed of each one.
+\end{enumerate}
+
+There is no speed PID. A stepper turns at exactly the rate of the pulses it receives, and its driver corrects the shaft position with its own encoder. Correcting the robot's path is the job of the Raspberry Pi.
+
+\subsection{Wheel measurements}
+The motor component counts microsteps. With 3200 microsteps per wheel turn, the angle of a wheel is the count multiplied by $2\pi / 3200$. It rises when the robot moves forward, on both sides, keeps counting over several turns, and does not depend on the size of the wheel. The speed of a wheel is measured from the steps made over the last 50\,ms.
+
+These values come from the pulses sent to the motors: if a wheel slips, they do not show it.
+
+\subsection{Data for the Raspberry Pi}\label{sec:drive-comms}
+Drive control does not calculate where the robot is on the table. The Raspberry Pi does it, from the wheel measurements, and publishes the result in ROS as a \code{nav\_msgs/Odometry} message:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+\textbf{Drive control feedback} & \textbf{Unit} & \textbf{Used on the Raspberry Pi for} \\
+\midrule
+Left and right wheel angle & rad & position and heading (\code{pose}) \\
+Left and right wheel speed & rad/s & forward speed and turning rate (\code{twist}) \\
+Sample time & \textmu s & time of the measurement (\code{header.stamp}), counted from the start of the ESP32 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The feedback also gives the number of the last command applied, whether the robot is following commands, and whether it stopped because they no longer arrive. These are the fields of the \code{DriveFeedback} message described in the \code{nantrobot\_hardware} package, except for the boot identifier, which the \code{comms} component has to add.
+
+\begin{notebox}[Same dimensions on both sides]
+The Raspberry Pi needs the wheel radius and the track width to turn wheel angles into a position. They must be the same as the values used by drive control.
+\end{notebox}
+
+Two points must be settled before drive control and \code{comms} are connected:
+\begin{itemize}
+  \item \textbf{Message format.} The first version of the serial code, on the \code{firmware/communication} branch, sends a robot position instead of wheel angles, and uses a different message format from the Raspberry Pi. Both ends of the link must use the same messages.
+  \item \textbf{Pins.} That code uses GPIO 19, which is the DIR pin of the left motor, and GPIO 20, which is not available on the board.
+\end{itemize}
+
+\subsection{Testing}
+Drive control is tested by the same application as the motor, in \code{Firmware/tests}, with no motor connected.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Test} & \textbf{What it checks} \\
+\midrule
+Input checks & Bad configurations and commands that are not numbers are refused, and no function works before the set-up. \\
+Directions & Forward turns both wheels forward; a positive turning rate turns the robot left. \\
+Ramp and limits & The speed rises gradually and never exceeds the maximum. \\
+Watchdog & Without commands, the robot slows down to a stop, then starts again when commands return. \\
+Enable & The robot stops when a command clears \code{enable}. \\
+Wheel angles & The angle in radians matches the motor's step count. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+All these tests pass on the ESP32 test board. The next step is to repeat them with the real motors, wheels off the ground, once the wheel radius and the track width have been measured.
