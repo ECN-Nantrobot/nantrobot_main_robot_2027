@@ -1,0 +1,6 @@
+## IDF Component Manager Manifest File
+dependencies:
+  idf:
+    version: '>=5.3.2'
+  # BNO055 IMU driver (uses the new I2C master driver)
+  adithya-187326/bno055: ^1.0.1
