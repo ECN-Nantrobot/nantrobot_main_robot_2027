@@ -32,10 +32,19 @@ typedef struct {
 typedef struct motor_t *motor_handle_t;
 
 // Create one motor. Returns ESP_OK and writes the new handle to *ret_motor.
+// The motor stands still until motor_set_speed() is called.
+
 esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor);
 
+// Stop the motor and free everything it uses. The handle is invalid afterwards.
+
+esp_err_t motor_del(motor_handle_t motor);
+
+// Set the speed in microsteps per second. The sign gives the direction:
+// positive is forward, on the mirrored motor too. 0 stops the motor.
+// The change is immediate... any acceleration ramp is up to the caller.
 
 esp_err_t motor_set_speed(motor_handle_t motor, int32_t steps_per_s);
 
-
+// Read the position in microsteps, counted since the motor was created.
 esp_err_t motor_get_position(motor_handle_t motor, int32_t *ret_position);

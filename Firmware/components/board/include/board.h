@@ -15,7 +15,7 @@
 // Status LED
 #define BOARD_STATUS_LED_GPIO   GPIO_NUM_2
 
-// Motors (TODO: fill in once the motor driver is chosen)
+// Motors: STEP and DIR inputs of the two MKS SERVO42C drivers
 #define BOARD_MOTOR_RIGHT_GPIO GPIO_NUM_16
 #define BOARD_MOTOR_RIGHT_DIR GPIO_NUM_17
 
