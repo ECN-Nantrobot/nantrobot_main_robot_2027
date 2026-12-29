@@ -36,6 +36,45 @@ struct motor_t {
 
 } ;
 
+// Release everything a motor owns, newest first, then the motor itself.
+// Also used when motor_new() fails halfway: handles that were never created
+// are still NULL (from calloc), so they are skipped.
+
+static void motor_release(motor_handle_t motor)
+{
+    if (motor->running) {
+        mcpwm_timer_start_stop(motor->timer, MCPWM_TIMER_STOP_EMPTY);
+    }
+    if (motor->timer_enabled) {
+        mcpwm_timer_disable(motor->timer);
+    }
+
+    if (motor->counter_enabled) {
+        pcnt_unit_stop(motor->pcnt);
+        pcnt_unit_disable(motor->pcnt);
+    }
+    if (motor->channel) {
+        pcnt_del_channel(motor->channel);
+    }
+    if (motor->pcnt) {
+        pcnt_del_unit(motor->pcnt);
+    }
+
+    if (motor->gen) {
+        mcpwm_del_generator(motor->gen);
+    }
+    if (motor->cmpr) {
+        mcpwm_del_comparator(motor->cmpr);
+    }
+    if (motor->oper) {
+        mcpwm_del_operator(motor->oper);
+    }
+    if (motor->timer) {
+        mcpwm_del_timer(motor->timer);
+    }
+    free(motor);
+}
+
 esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
 {
 
@@ -143,7 +182,7 @@ esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
     };                    
      
     ESP_GOTO_ON_ERROR (pcnt_new_unit(&pcnt_config, &motor->pcnt),
-                        err, TAG, "failed to create PCNT channel");                    
+                        err, TAG, "failed to create PCNT unit");                    
 
     pcnt_chan_config_t config_channel = {
         .edge_gpio_num = motor->config.step_gpio,
@@ -189,11 +228,9 @@ esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
                         err, TAG, "failed to enable timer");
     motor->timer_enabled = true;
 
-    ESP_GOTO_ON_ERROR(mcpwm_timer_start_stop(motor->timer, MCPWM_TIMER_START_NO_STOP),
-                        err, TAG, "failed to start timer");
-    motor->running = true;                    
+    // The timer is enabled but not started: no pulse leaves the STEP pin until
+    // motor_set_speed() asks for a speed.
 
-    
     *ret_motor = motor;
              
     ESP_LOGI(TAG, "motor created: STEP GPIO %d, DIR GPIO %d, %d steps/rev, 1/%d microstep",
@@ -203,43 +240,22 @@ esp_err_t motor_new(const motor_config_t *config, motor_handle_t *ret_motor)
     return ESP_OK;
 
 err:
-    // Undo whatever was created, newest first. Handles that were never
-    // created are still NULL (from calloc), so they are skipped.
-    
-    if (motor->timer_enabled ) {
-        mcpwm_timer_disable(motor->timer);
-    }
-
-    if (motor->counter_enabled)
-    {
-        pcnt_unit_disable(motor->pcnt);
-    }
-
-    if (motor->channel) {
-        pcnt_del_channel(motor->channel);
-    }
-    
-    if (motor->pcnt) {
-        pcnt_del_unit(motor->pcnt);
-    }
-
-    if (motor->gen) {
-        mcpwm_del_generator(motor->gen);
-    }
-    if (motor->cmpr) {
-        mcpwm_del_comparator(motor->cmpr);
-    }
-    if (motor->oper) {
-        mcpwm_del_operator(motor->oper);
-    }
-    if (motor->timer) {
-        mcpwm_del_timer(motor->timer);
-    }
-    free(motor);
+    motor_release(motor);
     return ret;
 }
 
-// get postion
+esp_err_t motor_del(motor_handle_t motor)
+{
+    if (motor == NULL)
+    {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    motor_release(motor);
+    return ESP_OK;
+}
+
+// get position
 esp_err_t motor_get_position(motor_handle_t motor, int32_t *ret_position) {
     
     if (motor == NULL || ret_position == NULL)
