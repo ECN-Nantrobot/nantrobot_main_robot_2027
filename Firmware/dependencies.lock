@@ -1,0 +1,21 @@
+dependencies:
+  adithya-187326/bno055:
+    component_hash: 652a2de3a28dca4f9d701d3c8660a744f90873a748647019448dea1891ce567b
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.3.2'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.0.1
+  idf:
+    source:
+      type: idf
+    version: 6.1.1
+direct_dependencies:
+- adithya-187326/bno055
+- idf
+manifest_hash: c3f866585e7c3817a67c962784f1bd5bec2c4085e4f9258a537070c59ca07a39
+target: esp32
+version: 3.0.0
