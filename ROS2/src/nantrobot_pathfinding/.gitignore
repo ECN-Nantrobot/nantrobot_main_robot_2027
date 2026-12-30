@@ -1,0 +1,8 @@
+# Builds ROS 2 / colcon
+build/
+install/
+log/
+
+# Binaires et archives locales
+*.exe
+*.zip

@@ -1,0 +1,30 @@
+/**:
+  ros__parameters:
+    # Chemins vides => utilise share/nantrobot_pathfinding/data/{map_data,robot_data}.txt
+    map_file: ""
+    robot_file: ""
+
+    # Surcharges optionnelles des parametres robot (laisser < 0 pour lire robot_file ou valeurs par defaut)
+    robot_size: -1.0
+    robot_speed: -1.0
+    robot_acceleration: -1.0
+    robot_angular_speed: -1.0
+    robot_angular_acceleration: -1.0
+    robot_wheelbase: -1.0
+    robot_turning_radius: -1.0
+
+    # Configuration du planificateur (modifiables a chaud via ros2 param set)
+    # Modes disponibles : "graph", "dubins", "diff"
+    planner_mode: "graph"
+    use_start_orientation: true
+    use_goal_orientation: false
+    sample_step: 0.05
+
+    # Configuration ROS 2 / RViz
+    frame_id: "map"
+    compute_path_service: "compute_path"
+    path_topic: "planned_path"
+    duration_topic: "path_duration"
+    markers_topic: "map_markers"
+    marker_line_width: 0.05
+    waypoint_marker_scale: 0.15
